@@ -12,6 +12,8 @@ def test_bqml_sql_query_generation():
     assert "ML.GENERATE_TEXT" in text_sql
     assert "test-project.test_dataset.gemini_flash_remote" in text_sql
     assert "application/json" in text_sql
+    assert "ml_generate_text_llm_result" in text_sql
+    assert "ml_generate_text_result" not in text_sql
     assert "dim_products_enriched" in text_sql
     for cat in STANDARD_CATEGORIES:
         assert cat in text_sql

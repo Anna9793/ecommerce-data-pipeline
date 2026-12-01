@@ -199,7 +199,7 @@ def build_text_enrichment_query(
         stock_code,
         description,
         unit_price,
-        ml_generate_text_result
+        ml_generate_text_llm_result
       FROM ML.GENERATE_TEXT(
         MODEL `{project_id}.{dataset_id}.gemini_flash_remote`,
         TABLE raw_prompts,
@@ -214,14 +214,14 @@ def build_text_enrichment_query(
     SELECT
       stock_code,
       description,
-      COALESCE(JSON_EXTRACT_SCALAR(ml_generate_text_result, '$.category'), 'Gifts & Living') AS category,
-      COALESCE(JSON_EXTRACT_STRING_ARRAY(ml_generate_text_result, '$.tags'), ARRAY<STRING>['lifestyle', 'general']) AS tags,
+      COALESCE(JSON_EXTRACT_SCALAR(ml_generate_text_llm_result, '$.category'), 'Gifts & Living') AS category,
+      COALESCE(JSON_EXTRACT_STRING_ARRAY(ml_generate_text_llm_result, '$.tags'), ARRAY<STRING>['lifestyle', 'general']) AS tags,
       unit_price,
       CONCAT(
         'Product: ', description, 
-        ' | Category: ', COALESCE(JSON_EXTRACT_SCALAR(ml_generate_text_result, '$.category'), 'Gifts & Living'), 
+        ' | Category: ', COALESCE(JSON_EXTRACT_SCALAR(ml_generate_text_llm_result, '$.category'), 'Gifts & Living'), 
         ' | Price: $', CAST(ROUND(unit_price, 2) AS STRING),
-        ' | Tags: ', ARRAY_TO_STRING(COALESCE(JSON_EXTRACT_STRING_ARRAY(ml_generate_text_result, '$.tags'), ARRAY<STRING>['gift', 'lifestyle']), ', ')
+        ' | Tags: ', ARRAY_TO_STRING(COALESCE(JSON_EXTRACT_STRING_ARRAY(ml_generate_text_llm_result, '$.tags'), ARRAY<STRING>['gift', 'lifestyle']), ', ')
       ) AS document_text,
       CURRENT_TIMESTAMP() AS enriched_at
     FROM llm_responses;
