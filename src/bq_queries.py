@@ -199,7 +199,8 @@ def build_text_enrichment_query(
         stock_code,
         description,
         unit_price,
-        ml_generate_text_llm_result
+        ml_generate_text_llm_result,
+        ml_generate_text_status
       FROM ML.GENERATE_TEXT(
         MODEL `{project_id}.{dataset_id}.gemini_flash_remote`,
         TABLE raw_prompts,
@@ -210,21 +211,35 @@ def build_text_enrichment_query(
           TRUE AS flatten_json_output
         )
       )
+    ),
+    parsed AS (
+      SELECT
+        stock_code,
+        description,
+        unit_price,
+        JSON_EXTRACT_SCALAR(ml_generate_text_llm_result, '$.category') AS category,
+        JSON_EXTRACT_STRING_ARRAY(ml_generate_text_llm_result, '$.tags') AS tags,
+        ml_generate_text_status AS enrichment_status
+      FROM llm_responses
     )
     SELECT
       stock_code,
       description,
-      COALESCE(JSON_EXTRACT_SCALAR(ml_generate_text_llm_result, '$.category'), 'Gifts & Living') AS category,
-      COALESCE(JSON_EXTRACT_STRING_ARRAY(ml_generate_text_llm_result, '$.tags'), ARRAY<STRING>['lifestyle', 'general']) AS tags,
+      category,
+      tags,
       unit_price,
-      CONCAT(
-        'Product: ', description, 
-        ' | Category: ', COALESCE(JSON_EXTRACT_SCALAR(ml_generate_text_llm_result, '$.category'), 'Gifts & Living'), 
-        ' | Price: $', CAST(ROUND(unit_price, 2) AS STRING),
-        ' | Tags: ', ARRAY_TO_STRING(COALESCE(JSON_EXTRACT_STRING_ARRAY(ml_generate_text_llm_result, '$.tags'), ARRAY<STRING>['gift', 'lifestyle']), ', ')
-      ) AS document_text,
+      CASE
+        WHEN category IS NOT NULL THEN CONCAT(
+          'Product: ', description,
+          ' | Category: ', category,
+          ' | Price: $', CAST(ROUND(unit_price, 2) AS STRING),
+          IF(ARRAY_LENGTH(tags) > 0, CONCAT(' | Tags: ', ARRAY_TO_STRING(tags, ', ')), '')
+        )
+        ELSE NULL
+      END AS document_text,
+      enrichment_status,
       CURRENT_TIMESTAMP() AS enriched_at
-    FROM llm_responses;
+    FROM parsed;
     """.strip()
 
 
@@ -256,6 +271,7 @@ def build_vector_embedding_query(
           document_text,
           document_text AS content
         FROM `{project_id}.{dataset_id}.{source_table}`
+        WHERE category IS NOT NULL AND document_text IS NOT NULL
       ),
       STRUCT(
         'RETRIEVAL_DOCUMENT' AS task_type,

@@ -14,6 +14,8 @@ def test_bqml_sql_query_generation():
     assert "application/json" in text_sql
     assert "ml_generate_text_llm_result" in text_sql
     assert "ml_generate_text_result" not in text_sql
+    assert "ml_generate_text_status AS enrichment_status" in text_sql
+    assert "COALESCE(JSON_EXTRACT_SCALAR" not in text_sql
     assert "dim_products_enriched" in text_sql
     for cat in STANDARD_CATEGORIES:
         assert cat in text_sql
@@ -23,6 +25,7 @@ def test_bqml_sql_query_generation():
     assert "ML.GENERATE_EMBEDDING" in vector_sql
     assert "test-project.test_dataset.text_embedding_remote" in vector_sql
     assert "768 AS output_dimensionality" in vector_sql
+    assert "WHERE category IS NOT NULL AND document_text IS NOT NULL" in vector_sql
     assert "product_catalog_vectors" in vector_sql
 
 
