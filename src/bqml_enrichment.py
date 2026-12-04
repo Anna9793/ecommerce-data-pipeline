@@ -5,7 +5,6 @@ import pandas as pd
 from typing import List, Dict, Optional, Tuple
 
 from src.bq_queries import (
-    STANDARD_CATEGORIES,
     build_text_enrichment_query,
     build_vector_embedding_query,
 )
@@ -22,25 +21,6 @@ class BigQueryMLEnrichmentService:
         self.project_id = project_id or os.getenv("GCP_PROJECT", "anna-ml-pipeline")
         self.dataset_id = dataset_id
         self.use_bigquery = os.getenv("USE_BIGQUERY", "false").lower() == "true"
-
-    def build_bqml_text_enrichment_query(self, source_table: str = "raw_products", target_table: str = "dim_products_enriched") -> str:
-        """Builds the BigQuery ML SQL query executing ML.GENERATE_TEXT with Gemini 1.5 Flash."""
-        return build_text_enrichment_query(
-            project_id=self.project_id,
-            dataset_id=self.dataset_id,
-            source_table=source_table,
-            target_table=target_table,
-            categories=STANDARD_CATEGORIES,
-        )
-
-    def build_bqml_vector_embedding_query(self, source_table: str = "dim_products_enriched", target_table: str = "product_catalog_vectors") -> str:
-        """Builds the BigQuery ML SQL query executing ML.GENERATE_EMBEDDING with text-embedding-004."""
-        return build_vector_embedding_query(
-            project_id=self.project_id,
-            dataset_id=self.dataset_id,
-            source_table=source_table,
-            target_table=target_table,
-        )
 
     def enrich_products_batch(self, df_products: pd.DataFrame) -> pd.DataFrame:
         """
@@ -60,7 +40,10 @@ class BigQueryMLEnrichmentService:
         try:
             from google.cloud import bigquery
             client = bigquery.Client(project=self.project_id)
-            query = self.build_bqml_text_enrichment_query()
+            query = build_text_enrichment_query(
+                project_id=self.project_id,
+                dataset_id=self.dataset_id,
+            )
             logging.info("Executing BigQuery ML Gemini text enrichment job in project %s...", self.project_id)
             query_job = client.query(query)
             query_job.result()
@@ -118,7 +101,12 @@ class BigQueryMLEnrichmentService:
         try:
             from google.cloud import bigquery
             client = bigquery.Client(project=self.project_id)
-            query = self.build_bqml_text_enrichment_query(source_table=source_table, target_table=target_table)
+            query = build_text_enrichment_query(
+                project_id=self.project_id,
+                dataset_id=self.dataset_id,
+                source_table=source_table,
+                target_table=target_table,
+            )
             logging.info("Executing BigQuery ML Gemini text enrichment job in project %s...", self.project_id)
             query_job = client.query(query)
             query_job.result()
@@ -136,7 +124,12 @@ class BigQueryMLEnrichmentService:
         try:
             from google.cloud import bigquery
             client = bigquery.Client(project=self.project_id)
-            query = self.build_bqml_vector_embedding_query(source_table=source_table, target_table=target_table)
+            query = build_vector_embedding_query(
+                project_id=self.project_id,
+                dataset_id=self.dataset_id,
+                source_table=source_table,
+                target_table=target_table,
+            )
             logging.info("Executing BigQuery ML vector embedding job in project %s...", self.project_id)
             query_job = client.query(query)
             query_job.result()

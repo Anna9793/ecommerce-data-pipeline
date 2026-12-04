@@ -1,14 +1,17 @@
 import pytest
 import pandas as pd
 from unittest.mock import patch, MagicMock
-from src.bqml_enrichment import BigQueryMLEnrichmentService, STANDARD_CATEGORIES
+from src.bqml_enrichment import BigQueryMLEnrichmentService
+from src.bq_queries import (
+    STANDARD_CATEGORIES,
+    build_text_enrichment_query,
+    build_vector_embedding_query,
+)
 
 
 def test_bqml_sql_query_generation():
-    service = BigQueryMLEnrichmentService(project_id="test-project", dataset_id="test_dataset")
-    
     # 1. Text Enrichment SQL
-    text_sql = service.build_bqml_text_enrichment_query()
+    text_sql = build_text_enrichment_query(project_id="test-project", dataset_id="test_dataset")
     assert "ML.GENERATE_TEXT" in text_sql
     assert "test-project.test_dataset.gemini_flash_remote" in text_sql
     assert "application/json" in text_sql
@@ -21,7 +24,7 @@ def test_bqml_sql_query_generation():
         assert cat in text_sql
     
     # 2. Vector Embedding SQL
-    vector_sql = service.build_bqml_vector_embedding_query()
+    vector_sql = build_vector_embedding_query(project_id="test-project", dataset_id="test_dataset")
     assert "ML.GENERATE_EMBEDDING" in vector_sql
     assert "test-project.test_dataset.text_embedding_remote" in vector_sql
     assert "768 AS output_dimensionality" in vector_sql
