@@ -124,7 +124,12 @@ class ProductAdvisorService:
         
         products_context = ""
         for idx, p in enumerate(retrieved_products, 1):
-            products_context += f"{idx}. Code: {p['stock_code']} | '{p['description']}' | Category: {p['category']} | Price: ${p['unit_price']:.2f} | Match Score: {p['similarity']*100:.1f}%\n"
+            doc_context = f" | Details: {p['document_text']}" if p.get("document_text") else ""
+            products_context += (
+                f"{idx}. Code: {p['stock_code']} | '{p['description']}' | "
+                f"Category: {p['category']} | Price: ${p['unit_price']:.2f} | "
+                f"Match Score: {p['similarity']*100:.1f}%{doc_context}\n"
+            )
 
         prompt = f"""
         You are an expert E-Commerce Personal Shopper & Product Advisor Agent for '{STORE_NAME}', a {STORE_DESCRIPTION}.

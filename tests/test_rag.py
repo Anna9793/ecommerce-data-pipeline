@@ -93,6 +93,8 @@ def test_product_advisor_service_advise(mock_search, mock_gen_model, mock_embed_
     assert len(advice["recommendations"]) == 1
     assert advice["recommendations"][0]["why_recommended"] == "Vibrant party bunting adds instant festive energy."
     assert "shopping_tip" in advice
+    sent_prompt = mock_model_instance.generate_content.call_args[0][0]
+    assert "Details: Product: ..." in sent_prompt
 
 @patch("app.rag_service.vertexai.init")
 @patch("app.rag_service.TextEmbeddingModel.from_pretrained")
