@@ -10,16 +10,6 @@ from app.schemas import ProductAdvisorResponse
 
 logger = logging.getLogger(__name__)
 
-
-def _get_pydantic_schema(model_cls):
-    """Safely extracts dictionary JSON schema from Pydantic model for Vertex AI SDK compatibility."""
-    if hasattr(model_cls, "model_json_schema"):
-        return model_cls.model_json_schema()
-    elif hasattr(model_cls, "schema"):
-        return model_cls.schema()
-    return model_cls
-
-
 # ==========================================
 # Product Advisor RAG Service (GiftShop UK)
 # ==========================================
@@ -124,7 +114,7 @@ class ProductAdvisorService:
         try:
             config = GenerationConfig(
                 response_mime_type="application/json",
-                response_schema=_get_pydantic_schema(ProductAdvisorResponse)
+                response_schema=ProductAdvisorResponse.model_json_schema()
             )
             response = self.gemini_model.generate_content(prompt, generation_config=config)
             data = json.loads(response.text)
