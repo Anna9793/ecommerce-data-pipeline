@@ -121,3 +121,52 @@ def test_product_advisor_embedding_fail_fast(mock_gen_model, mock_embed_model, m
     
     with pytest.raises(RuntimeError, match="Vertex AI query embedding failed"):
         service.get_query_embedding("any search query")
+
+
+def test_product_advisor_advise_fail_fast_when_offline():
+    from app.rag_service import ProductAdvisorService
+    service = ProductAdvisorService()
+
+    with pytest.raises(RuntimeError, match="requires cloud mode"):
+        service.advise("cozy winter gifts")
+
+
+@patch("app.rag_service.vertexai.init")
+@patch("app.rag_service.TextEmbeddingModel.from_pretrained")
+@patch("app.rag_service.GenerativeModel")
+@patch("app.rag_service.search_product_catalog_pgvector")
+def test_product_advisor_advise_empty_search_skips_gemini(mock_search, mock_gen_model, mock_embed_model, mock_vertex, monkeypatch):
+    monkeypatch.setenv("USE_BIGQUERY", "true")
+    mock_search.return_value = []
+
+    from app.rag_service import ProductAdvisorService
+    service = ProductAdvisorService()
+    advice = service.advise("nonexistent item", budget_max=1.0)
+
+    assert advice["recommendations"] == []
+    assert not mock_gen_model.return_value.generate_content.called
+
+
+@patch("app.rag_service.vertexai.init")
+@patch("app.rag_service.TextEmbeddingModel.from_pretrained")
+@patch("app.rag_service.GenerativeModel")
+@patch("app.rag_service.search_product_catalog_pgvector")
+def test_product_advisor_advise_gemini_fail_fast(mock_search, mock_gen_model, mock_embed_model, mock_vertex, monkeypatch):
+    monkeypatch.setenv("USE_BIGQUERY", "true")
+    mock_search.return_value = [
+        {
+            "stock_code": "47566",
+            "description": "PARTY BUNTING",
+            "category": "Party & Celebration",
+            "unit_price": 4.95,
+            "document_text": "Product: ...",
+            "similarity": 0.88,
+        }
+    ]
+    mock_gen_model.return_value.generate_content.side_effect = Exception("Gemini quota exceeded")
+
+    from app.rag_service import ProductAdvisorService
+    service = ProductAdvisorService()
+
+    with pytest.raises(RuntimeError, match="Vertex AI Gemini advisor failed"):
+        service.advise("party decor")

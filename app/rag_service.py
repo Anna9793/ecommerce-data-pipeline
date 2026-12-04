@@ -80,7 +80,22 @@ class ProductAdvisorService:
         1. Retrieval: Vector search & catalog filtering
         2. Reasoning: Gemini generates personalized justifications per product
         """
+        if not self.gemini_model:
+            raise RuntimeError(
+                "ProductAdvisorService requires cloud mode (USE_BIGQUERY=true) "
+                "with Vertex AI Gemini initialized."
+            )
+
         retrieved_products = self.search_products(query_text, budget_max=budget_max, top_k=top_k)
+        if not retrieved_products:
+            return {
+                "store_name": STORE_NAME,
+                "user_query": query_text,
+                "budget_applied": budget_max,
+                "intro_message": f"No matching products were found in {STORE_NAME} for \"{query_text}\".",
+                "recommendations": [],
+                "shopping_tip": "Try broadening your search terms or increasing your budget limit.",
+            }
         
         products_context = ""
         for idx, p in enumerate(retrieved_products, 1):
@@ -107,53 +122,33 @@ class ProductAdvisorService:
         """
         
         try:
-            if not self.gemini_model:
-                raise ValueError("Gemini model not initialized.")
-                
             config = GenerationConfig(
                 response_mime_type="application/json",
                 response_schema=_get_pydantic_schema(ProductAdvisorResponse)
             )
             response = self.gemini_model.generate_content(prompt, generation_config=config)
             data = json.loads(response.text)
-            
-            # Merge vector similarity scores into final structure
-            recs = []
-            for item in data.get("recommendations", []):
-                recs.append({
-                    "stock_code": item.get("stock_code", ""),
-                    "description": item.get("description", ""),
-                    "category": item.get("category", "Gifts & Living"),
-                    "unit_price": float(item.get("unit_price", 0.0)),
-                    "similarity": float(item.get("similarity", 0.85)),
-                    "why_recommended": item.get("why_recommended", "Matches your search criteria.")
-                })
-                
+
+            recs = [
+                {
+                    "stock_code": item["stock_code"],
+                    "description": item["description"],
+                    "category": item["category"],
+                    "unit_price": float(item["unit_price"]),
+                    "similarity": float(item["similarity"]),
+                    "why_recommended": item["why_recommended"],
+                }
+                for item in data.get("recommendations", [])
+            ]
+
             return {
                 "store_name": STORE_NAME,
                 "user_query": query_text,
                 "budget_applied": budget_max,
-                "intro_message": data.get("intro_message", f"Welcome to {STORE_NAME}! Here are our top handpicked recommendations:"),
-                "recommendations": recs if recs else retrieved_products,
-                "shopping_tip": data.get("shopping_tip", "Pair with coordinating accessories for a memorable gift!")
+                "intro_message": data["intro_message"],
+                "recommendations": recs,
+                "shopping_tip": data["shopping_tip"],
             }
         except Exception as e:
-            logger.warning("Advisor LLM reasoning failed: %s. Using deterministic RAG output.", e)
-            recs = []
-            for p in retrieved_products:
-                recs.append({
-                    "stock_code": p["stock_code"],
-                    "description": p["description"],
-                    "category": p.get("category", "Gifts & Living"),
-                    "unit_price": p["unit_price"],
-                    "similarity": p.get("similarity", 0.85),
-                    "why_recommended": f"A top-tier {p.get('category', 'selection')} from {STORE_NAME} that fits your query '{query_text}'."
-                })
-            return {
-                "store_name": STORE_NAME,
-                "user_query": query_text,
-                "budget_applied": budget_max,
-                "intro_message": f"Welcome to {STORE_NAME}! Here are top options matching your search for \"{query_text}\":",
-                "recommendations": recs,
-                "shopping_tip": "Check out our newest vintage arrivals updated weekly!"
-            }
+            logger.error("Vertex AI Gemini advisor failed: %s", e)
+            raise RuntimeError(f"Vertex AI Gemini advisor failed: {e}") from e
