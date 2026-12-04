@@ -2,14 +2,13 @@
 
 from typing import List, Optional
 
-# Standard Category Taxonomy for E-Commerce Platform
+# Standard Category Taxonomy for E-Commerce Platform (GiftShop UK)
 STANDARD_CATEGORIES: List[str] = [
     "Kitchen & Dining",
     "Home Decor & Lighting",
     "Holiday & Seasonal",
-    "Smart Audio & Acoustics",
-    "Performance Activewear",
-    "Ergonomic Workspace",
+    "Stationery & Crafts",
+    "Garden & Outdoor",
     "Storage & Accessories",
     "Party & Celebration",
     "Kids & Toys",
