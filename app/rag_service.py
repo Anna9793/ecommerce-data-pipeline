@@ -41,14 +41,6 @@ STORE_DEPARTMENTS = """
 - Kids & Toys (playful novelty items, plush toys, puzzles)
 """
 
-FALLBACK_CATALOG = [
-    {"stock_code": "85123A", "description": "WHITE HANGING HEART T-LIGHT HOLDER", "category": "Home Decor & Lighting", "unit_price": 2.55, "similarity": 0.92},
-    {"stock_code": "22423", "description": "REGENCY CAKESTAND 3 TIER", "category": "Kitchen & Dining", "unit_price": 12.75, "similarity": 0.88},
-    {"stock_code": "47566", "description": "PARTY BUNTING", "category": "Party & Celebration", "unit_price": 4.95, "similarity": 0.82},
-    {"stock_code": "22086", "description": "PAPER CHAIN KIT 50'S CHRISTMAS", "category": "Holiday & Seasonal", "unit_price": 2.95, "similarity": 0.78},
-    {"stock_code": "84879", "description": "ASSORTED COLOUR BIRD ORNAMENT", "category": "Home Decor & Lighting", "unit_price": 1.69, "similarity": 0.75}
-]
-
 
 class ProductAdvisorService:
     def __init__(self):
@@ -85,34 +77,16 @@ class ProductAdvisorService:
         return None
 
     def search_products(self, query_text: str, budget_max: Optional[float] = None, top_k: int = 4) -> list:
-        """Retrieves top products from pgvector filtered by catalog and optional budget."""
-        results = None
-        if self.embedding_model:
-            query_vector = self.get_query_embedding(query_text)
-            if query_vector:
-                results = search_product_catalog_pgvector(query_vector, budget_max=budget_max, top_k=top_k)
-        
-        # If running in local mode (no embedding model) or pgvector is offline/empty, use deterministic catalog fallback
-        if not results:
-            catalog = FALLBACK_CATALOG
-            if budget_max:
-                catalog = [p for p in catalog if p["unit_price"] <= budget_max]
-            
-            # Rank products based on simple query relevance matching
-            q_lower = query_text.lower()
-            scored = []
-            for p in catalog:
-                desc = p["description"].lower()
-                cat = p["category"].lower()
-                score = 0.70
-                if any(w in desc or w in cat for w in q_lower.split() if len(w) > 3):
-                    score = 0.93
-                scored.append({**p, "similarity": score})
-            
-            scored.sort(key=lambda x: x["similarity"], reverse=True)
-            results = scored[:top_k] if scored else catalog[:top_k]
-            
-        return results
+        """Retrieves top products from pgvector filtered by optional budget."""
+        if not self.embedding_model:
+            logger.warning("Embedding model unavailable; returning empty product search results.")
+            return []
+
+        query_vector = self.get_query_embedding(query_text)
+        if not query_vector:
+            return []
+
+        return search_product_catalog_pgvector(query_vector, budget_max=budget_max, top_k=top_k) or []
 
     def advise(self, query_text: str, budget_max: Optional[float] = None, top_k: int = 4) -> dict:
         """

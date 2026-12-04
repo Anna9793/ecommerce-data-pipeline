@@ -99,15 +99,13 @@ def test_product_advisor_service_advise(mock_search, mock_gen_model, mock_embed_
 @patch("app.rag_service.vertexai.init")
 @patch("app.rag_service.TextEmbeddingModel.from_pretrained")
 @patch("app.rag_service.GenerativeModel")
-def test_product_advisor_fallback_search(mock_gen_model, mock_embed_model, mock_vertex):
+def test_product_advisor_search_returns_empty_without_embedding_model(mock_gen_model, mock_embed_model, mock_vertex):
     from app.rag_service import ProductAdvisorService
     service = ProductAdvisorService()
-    
-    # Test local/deterministic fallback search for GiftShop UK
+
     results = service.search_products("cozy winter gifts", budget_max=10.0, top_k=2)
-    
-    assert len(results) > 0
-    assert all(p["unit_price"] <= 10.0 for p in results)
+
+    assert results == []
 
 
 @patch("app.rag_service.vertexai.init")
