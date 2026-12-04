@@ -36,107 +36,32 @@ def test_bqml_fail_fast_when_not_in_cloud_mode():
     service = BigQueryMLEnrichmentService(project_id="test-project")
     service.use_bigquery = False
 
-    df_raw = pd.DataFrame([
-        {
-            "stock_code": "85123A",
-            "description": "WHITE HANGING HEART T-LIGHT HOLDER",
-            "unit_price": 2.55,
-        }
-    ])
+    with pytest.raises(RuntimeError, match="requires cloud mode"):
+        service.execute_text_enrichment_job()
 
     with pytest.raises(RuntimeError, match="requires cloud mode"):
-        service.enrich_products_batch(df_raw)
+        service.execute_vector_embedding_job()
 
     with pytest.raises(RuntimeError, match="requires cloud mode"):
-        service.generate_embeddings_batch(df_raw)
+        service.fetch_catalog_vectors()
 
 
 @patch("google.cloud.bigquery.Client")
-def test_bqml_cloud_enrichment_execution(mock_bq_client_class):
-    mock_client = mock_bq_client_class.return_value
-    mock_query_job = MagicMock()
-    mock_client.query.return_value = mock_query_job
-    
-    # Mock to_dataframe result
-    mock_df_result = pd.DataFrame([
-        {
-            "stock_code": "85123A",
-            "description": "WHITE HANGING HEART T-LIGHT HOLDER",
-            "category": "Home Decor & Lighting",
-            "tags": ["lighting", "heart"],
-            "unit_price": 2.55,
-            "document_text": "Product: WHITE HANGING HEART T-LIGHT HOLDER..."
-        }
-    ])
-    mock_query_job.to_dataframe.return_value = mock_df_result
-
-    service = BigQueryMLEnrichmentService(project_id="test-project")
-    service.use_bigquery = True
-
-    df_input = pd.DataFrame([{"stock_code": "85123A", "description": "WHITE HANGING HEART T-LIGHT HOLDER", "unit_price": 2.55}])
-    result = service.enrich_products_batch(df_input)
-
-    assert len(result) == 1
-    assert result.iloc[0]["category"] == "Home Decor & Lighting"
-    assert mock_client.query.called
-
-
-@patch("google.cloud.bigquery.Client")
-def test_bqml_cloud_enrichment_fail_fast(mock_bq_client_class):
+def test_bqml_execute_jobs_fail_fast(mock_bq_client_class):
     mock_client = mock_bq_client_class.return_value
     mock_client.query.side_effect = Exception("BigQuery connection timeout / quota exceeded")
 
     service = BigQueryMLEnrichmentService(project_id="test-project")
     service.use_bigquery = True
 
-    df_input = pd.DataFrame([{"stock_code": "85123A", "description": "WHITE HANGING HEART T-LIGHT HOLDER", "unit_price": 2.55}])
-    
-    with pytest.raises(RuntimeError, match="BigQuery ML text enrichment failed"):
-        service.enrich_products_batch(df_input)
+    with pytest.raises(RuntimeError, match="BigQuery ML text enrichment job failed"):
+        service.execute_text_enrichment_job()
 
+    with pytest.raises(RuntimeError, match="BigQuery ML vector embedding job failed"):
+        service.execute_vector_embedding_job()
 
-@patch("vertexai.init")
-@patch("vertexai.language_models.TextEmbeddingModel.from_pretrained")
-def test_bqml_cloud_vector_embedding_execution(mock_model_class, mock_vertex_init):
-    mock_model = mock_model_class.return_value
-    mock_emb = MagicMock()
-    mock_emb.values = [0.05] * 768
-    mock_model.get_embeddings.return_value = [mock_emb]
-
-    service = BigQueryMLEnrichmentService(project_id="test-project")
-    service.use_bigquery = True
-
-    df_input = pd.DataFrame([
-        {
-            "stock_code": "85123A",
-            "document_text": "Product: WHITE HANGING HEART T-LIGHT HOLDER"
-        }
-    ])
-    result = service.generate_embeddings_batch(df_input)
-
-    assert "embedding" in result.columns
-    assert len(result["embedding"].iloc[0]) == 768
-    assert result["embedding"].iloc[0][0] == 0.05
-
-
-@patch("vertexai.init")
-@patch("vertexai.language_models.TextEmbeddingModel.from_pretrained")
-def test_bqml_cloud_vector_embedding_fail_fast(mock_model_class, mock_vertex_init):
-    mock_model = mock_model_class.return_value
-    mock_model.get_embeddings.side_effect = Exception("Vertex AI quota exceeded")
-
-    service = BigQueryMLEnrichmentService(project_id="test-project")
-    service.use_bigquery = True
-
-    df_input = pd.DataFrame([
-        {
-            "stock_code": "85123A",
-            "document_text": "Product: WHITE HANGING HEART T-LIGHT HOLDER"
-        }
-    ])
-
-    with pytest.raises(RuntimeError, match="Vertex AI embedding generation failed"):
-        service.generate_embeddings_batch(df_input)
+    with pytest.raises(RuntimeError, match="Failed to fetch product catalog vectors"):
+        service.fetch_catalog_vectors()
 
 
 @patch("google.cloud.bigquery.Client")
@@ -148,16 +73,12 @@ def test_bqml_execute_jobs_in_database(mock_bq_client_class):
     service = BigQueryMLEnrichmentService(project_id="test-project")
     service.use_bigquery = True
 
-    # 1. Text Enrichment Job
-    service.execute_text_enrichment_job()
-    assert mock_client.query.called
-    assert mock_query_job.result.called
+    # 1. Full in-database pipeline (text enrichment + vector embedding)
+    service.execute_catalog_vectorization_pipeline()
+    assert mock_client.query.call_count == 2
+    assert mock_query_job.result.call_count == 2
 
-    # 2. Vector Embedding Job
-    service.execute_vector_embedding_job()
-    assert mock_client.query.call_count >= 2
-
-    # 3. Fetch vectors
+    # 2. Fetch vectors
     mock_df = pd.DataFrame([{"stock_code": "A1", "embedding": [0.1] * 768}])
     mock_query_job.to_dataframe.return_value = mock_df
     fetched = service.fetch_catalog_vectors()

@@ -1,8 +1,9 @@
+"""In-Database BigQuery ML orchestration service for catalog enrichment and vectorization."""
+
 import os
-import json
 import logging
 import pandas as pd
-from typing import List, Dict, Optional, Tuple
+from typing import Optional
 
 from src.bq_queries import (
     build_text_enrichment_query,
@@ -21,76 +22,6 @@ class BigQueryMLEnrichmentService:
         self.project_id = project_id or os.getenv("GCP_PROJECT", "anna-ml-pipeline")
         self.dataset_id = dataset_id
         self.use_bigquery = os.getenv("USE_BIGQUERY", "false").lower() == "true"
-
-    def enrich_products_batch(self, df_products: pd.DataFrame) -> pd.DataFrame:
-        """
-        Enriches product catalog with taxonomy category, semantic tags, and document_text
-        using BigQuery ML Remote Model (Gemini 1.5 Flash).
-        Requires USE_BIGQUERY=true.
-        """
-        if df_products.empty:
-            return df_products
-
-        if not self.use_bigquery:
-            raise RuntimeError(
-                "BigQueryMLEnrichmentService requires cloud mode (USE_BIGQUERY=true). "
-                "Local execution without BigQuery ML is not supported."
-            )
-
-        try:
-            from google.cloud import bigquery
-            client = bigquery.Client(project=self.project_id)
-            query = build_text_enrichment_query(
-                project_id=self.project_id,
-                dataset_id=self.dataset_id,
-            )
-            logging.info("Executing BigQuery ML Gemini text enrichment job in project %s...", self.project_id)
-            query_job = client.query(query)
-            query_job.result()
-            
-            # Fetch back enriched data
-            enriched_df = client.query(f"SELECT * FROM `{self.project_id}.{self.dataset_id}.dim_products_enriched`").to_dataframe()
-            logging.info("Successfully fetched %d BQML enriched products from BigQuery.", len(enriched_df))
-            return enriched_df
-        except Exception as e:
-            logging.error("BigQuery ML text enrichment failed: %s", e)
-            raise RuntimeError(f"BigQuery ML text enrichment failed: {e}") from e
-
-    def generate_embeddings_batch(self, df_products: pd.DataFrame) -> pd.DataFrame:
-        """
-        Generates 768-dimensional vector embeddings for enriched product catalog using Vertex AI text-embedding-004.
-        Requires USE_BIGQUERY=true.
-        """
-        if df_products.empty:
-            return df_products
-
-        if not self.use_bigquery:
-            raise RuntimeError(
-                "BigQueryMLEnrichmentService requires cloud mode (USE_BIGQUERY=true). "
-                "Local execution without Vertex AI / BigQuery is not supported."
-            )
-
-        df = df_products.copy()
-        texts = df["document_text"].tolist()
-
-        try:
-            import vertexai
-            from vertexai.language_models import TextEmbeddingModel, TextEmbeddingInput
-            vertexai.init(project=self.project_id, location="us-central1")
-            model = TextEmbeddingModel.from_pretrained("text-embedding-004")
-            
-            batch_size = 100
-            all_embeddings = []
-            for i in range(0, len(texts), batch_size):
-                batch = texts[i:i+batch_size]
-                inputs = [TextEmbeddingInput(t, "RETRIEVAL_DOCUMENT") for t in batch]
-                res = model.get_embeddings(inputs)
-                all_embeddings.extend([emb.values for emb in res])
-            df["embedding"] = all_embeddings
-            return df
-        except Exception as e:
-            logging.error("Vertex AI embedding generation failed: %s", e)
-            raise RuntimeError(f"Vertex AI embedding generation failed: {e}") from e
 
     def execute_text_enrichment_job(self, source_table: str = "raw_products", target_table: str = "dim_products_enriched") -> None:
         """
