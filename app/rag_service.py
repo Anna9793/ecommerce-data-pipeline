@@ -2,17 +2,14 @@ import os
 import json
 import logging
 from typing import Optional, List
-from pydantic import BaseModel, Field
 import vertexai
 from vertexai.language_models import TextEmbeddingModel, TextEmbeddingInput
 from vertexai.generative_models import GenerativeModel, GenerationConfig
 from app.db_postgres import search_product_catalog_pgvector
+from app.schemas import ProductAdvisorResponse
 
 logger = logging.getLogger(__name__)
 
-# ==========================================
-# 1. Pydantic Structured Output Schemas
-# ==========================================
 
 def _get_pydantic_schema(model_cls):
     """Safely extracts dictionary JSON schema from Pydantic model for Vertex AI SDK compatibility."""
@@ -22,24 +19,13 @@ def _get_pydantic_schema(model_cls):
         return model_cls.schema()
     return model_cls
 
-from app.schemas import RecommendedProduct, ProductAdvisorResponse
 
 # ==========================================
-# 2. Product Advisor RAG Service
-# ==========================================
-# 2. Product Advisor RAG Service (GiftShop UK)
+# Product Advisor RAG Service (GiftShop UK)
 # ==========================================
 
 STORE_NAME = "GiftShop UK Boutique"
 STORE_DESCRIPTION = "specialized boutique gift, vintage tea sets, home decor, ambient lighting, and holiday lifestyle shop"
-STORE_DEPARTMENTS = """
-- Home Decor & Lighting (lanterns, candles, wall signs, clocks, vases)
-- Kitchen & Dining (vintage tea sets, mugs, cake stands, tableware)
-- Holiday & Seasonal (Christmas ornaments, festive decor, seasonal gifts)
-- Storage & Accessories (tote bags, trinket boxes, cases)
-- Party & Celebration (bunting, banners, party supplies)
-- Kids & Toys (playful novelty items, plush toys, puzzles)
-"""
 
 
 class ProductAdvisorService:
@@ -107,9 +93,6 @@ class ProductAdvisorService:
 
         prompt = f"""
         You are an expert E-Commerce Personal Shopper & Product Advisor Agent for '{STORE_NAME}', a {STORE_DESCRIPTION}.
-        
-        STORE SPECIALTY & DEPARTMENTS:
-        {STORE_DEPARTMENTS}
         
         CUSTOMER SEARCH QUERY: "{query_text}"
         APPLIED BUDGET LIMIT: {f"${budget_max:.2f}" if budget_max else "None specified"}
