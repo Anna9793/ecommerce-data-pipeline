@@ -156,11 +156,11 @@ def get_bqml_remote_models_setup_query(
     dataset_id: str = "retail_data",
     connection_id: str = "us-central1.vertex_ai_connection",
 ) -> str:
-    """DDL query to create the remote Gemini 1.5 Flash and text-embedding-004 models."""
+    """DDL query to create the remote Gemini 2.5 Flash and text-embedding-004 models."""
     return f"""
     CREATE OR REPLACE MODEL `{project_id}.{dataset_id}.gemini_flash_remote`
     REMOTE WITH CONNECTION `{connection_id}`
-    OPTIONS(ENDPOINT = 'gemini-1.5-flash');
+    OPTIONS(ENDPOINT = 'gemini-2.5-flash');
 
     CREATE OR REPLACE MODEL `{project_id}.{dataset_id}.text_embedding_remote`
     REMOTE WITH CONNECTION `{connection_id}`

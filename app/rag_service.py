@@ -27,7 +27,7 @@ class ProductAdvisorService:
         if os.getenv("USE_BIGQUERY", "false").lower() == "true":
             vertexai.init(project=self.project_id, location="us-central1")
             self.embedding_model = TextEmbeddingModel.from_pretrained("text-embedding-004")
-            self.gemini_model = GenerativeModel("gemini-1.5-flash")
+            self.gemini_model = GenerativeModel("gemini-2.5-flash")
 
     def get_query_embedding(self, query_text: str) -> List[float]:
         """Generates a 768-dimensional embedding for user query using Vertex AI text-embedding-004."""
