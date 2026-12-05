@@ -1,14 +1,11 @@
 import os
 import json
-import logging
 from typing import Optional, List
 import vertexai
 from vertexai.language_models import TextEmbeddingModel, TextEmbeddingInput
 from vertexai.generative_models import GenerativeModel, GenerationConfig
 from app.db_postgres import search_product_catalog_pgvector
 from app.schemas import ProductAdvisorResponse
-
-logger = logging.getLogger(__name__)
 
 # ==========================================
 # Product Advisor RAG Service (GiftShop UK)
@@ -41,7 +38,6 @@ class ProductAdvisorService:
             embeddings = self.embedding_model.get_embeddings(inputs)
             return embeddings[0].values
         except Exception as e:
-            logger.error("Vertex query embedding failed: %s", e)
             raise RuntimeError(f"Vertex AI query embedding failed: {e}") from e
 
     def search_products(self, query_text: str, budget_max: Optional[float] = None, top_k: int = 4) -> list:
@@ -125,5 +121,4 @@ class ProductAdvisorService:
                 "shopping_tip": data["shopping_tip"],
             }
         except Exception as e:
-            logger.error("Vertex AI Gemini advisor failed: %s", e)
             raise RuntimeError(f"Vertex AI Gemini advisor failed: {e}") from e
