@@ -206,26 +206,23 @@ def get_online_features(customer_id: str) -> dict:
 
 def init_pgvector_table():
     """Initializes pgvector extension and product_catalog_vectors table in PostgreSQL."""
-    try:
-        with get_db_cursor(commit=True) as cursor:
-            cursor.execute("CREATE EXTENSION IF NOT EXISTS vector;")
-            cursor.execute("""
-                CREATE TABLE IF NOT EXISTS product_catalog_vectors (
-                    stock_code VARCHAR(50) PRIMARY KEY,
-                    description TEXT NOT NULL,
-                    category VARCHAR(100) NOT NULL,
-                    unit_price DOUBLE PRECISION NOT NULL,
-                    document_text TEXT NOT NULL,
-                    embedding vector(768),
-                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-                );
-                CREATE INDEX IF NOT EXISTS product_vector_idx 
-                ON product_catalog_vectors 
-                USING hnsw (embedding vector_cosine_ops);
-            """)
-        logger.info("pgvector schema and HNSW index successfully initialized.")
-    except Exception as e:
-        logger.warning("pgvector initialization failed: %s", e)
+    with get_db_cursor(commit=True) as cursor:
+        cursor.execute("CREATE EXTENSION IF NOT EXISTS vector;")
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS product_catalog_vectors (
+                stock_code VARCHAR(50) PRIMARY KEY,
+                description TEXT NOT NULL,
+                category VARCHAR(100) NOT NULL,
+                unit_price DOUBLE PRECISION NOT NULL,
+                document_text TEXT NOT NULL,
+                embedding vector(768),
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            );
+            CREATE INDEX IF NOT EXISTS product_vector_idx 
+            ON product_catalog_vectors 
+            USING hnsw (embedding vector_cosine_ops);
+        """)
+    logger.info("pgvector schema and HNSW index successfully initialized.")
 
 def search_product_catalog_pgvector(query_vector: list, budget_max: float = None, top_k: int = 4) -> list:
     """

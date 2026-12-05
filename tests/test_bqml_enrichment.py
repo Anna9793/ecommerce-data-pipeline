@@ -120,7 +120,7 @@ def test_sync_product_vectors_success(mock_init_pg, mock_get_conn, mock_service_
 @patch("scripts.sync_product_vectors.BigQueryMLEnrichmentService")
 @patch("scripts.sync_product_vectors.get_connection")
 @patch("scripts.sync_product_vectors.init_pgvector_table")
-def test_sync_product_vectors_postgres_fallback(mock_init_pg, mock_get_conn, mock_service_class, monkeypatch):
+def test_sync_product_vectors_postgres_fail_fast(mock_init_pg, mock_get_conn, mock_service_class, monkeypatch):
     monkeypatch.setenv("USE_BIGQUERY", "true")
     mock_service = mock_service_class.return_value
     mock_service.fetch_catalog_vectors.return_value = pd.DataFrame([
@@ -136,7 +136,6 @@ def test_sync_product_vectors_postgres_fallback(mock_init_pg, mock_get_conn, moc
     mock_get_conn.side_effect = Exception("Connection refused to PostgreSQL")
 
     from scripts.sync_product_vectors import sync_product_vectors
-    # Should not raise exception, gracefully fall back
-    sync_product_vectors()
-    assert mock_service.fetch_catalog_vectors.called
+    with pytest.raises(Exception, match="Connection refused to PostgreSQL"):
+        sync_product_vectors()
 

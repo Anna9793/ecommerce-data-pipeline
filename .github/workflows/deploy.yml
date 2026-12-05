@@ -43,13 +43,15 @@ jobs:
           cache-to: type=gha,mode=max
 
       - name: Deploy FastAPI API to Cloud Run
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
         run: |
           gcloud run deploy api-service \
             --image us-central1-docker.pkg.dev/anna-ml-pipeline/ecommerce-ml-pipeline/pipeline-image:latest \
             --port 8000 \
             --memory 1Gi \
             --allow-unauthenticated \
-            --set-env-vars USE_BIGQUERY=true,GCP_PROJECT=anna-ml-pipeline,GOOGLE_CLOUD_PROJECT=anna-ml-pipeline,GCS_BUCKET=anna-ml-pipeline-bucket \
+            --set-env-vars "USE_BIGQUERY=true,GCP_PROJECT=anna-ml-pipeline,GOOGLE_CLOUD_PROJECT=anna-ml-pipeline,GCS_BUCKET=anna-ml-pipeline-bucket,DATABASE_URL=$DATABASE_URL" \
             --region us-central1
 
 
@@ -67,6 +69,8 @@ jobs:
             --region us-central1
 
       - name: Deploy Batch Cloud Run Jobs, Subscriptions & Schedulers
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
         run: |
           python scripts/setup_cloud_jobs.py
 

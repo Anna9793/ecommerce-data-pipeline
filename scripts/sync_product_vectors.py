@@ -52,22 +52,12 @@ def sync_product_vectors():
     if missing:
         raise ValueError(f"BigQuery product_catalog_vectors schema violation! Missing columns: {missing}")
 
-    # 2. Upsert into PostgreSQL pgvector table if available
-    logging.info("Checking PostgreSQL connection to populate pgvector table 'product_catalog_vectors'...")
-    try:
-        init_pgvector_table()
-        conn = get_connection()
-    except Exception as e:
-        logging.warning(
-            "PostgreSQL/pgvector storage is not accessible (%s). "
-            "Skipping OLTP replica sync; %d product vectors are safely materialized in BigQuery '%s.retail_data.product_catalog_vectors'.",
-            e, len(vectorized_catalog), os.getenv("GCP_PROJECT", "anna-ml-pipeline")
-        )
-        return
-
+    # 2. Upsert into PostgreSQL pgvector table (Fail-Fast)
+    logging.info("Connecting to PostgreSQL to populate pgvector table 'product_catalog_vectors'...")
+    init_pgvector_table()
+    conn = get_connection()
     if not conn:
-        logging.warning("Could not obtain PostgreSQL connection for vector sync. Vectors remain in BigQuery.")
-        return
+        raise RuntimeError("Could not obtain PostgreSQL connection for vector sync.")
         
     try:
         cursor = conn.cursor()

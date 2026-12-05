@@ -1,6 +1,7 @@
 """Provisions Cloud Run Jobs, Pub/Sub topics, Push Subscriptions, and Cloud Scheduler on GCP."""
 
 import os
+import re
 import sys
 import logging
 import argparse
@@ -18,7 +19,7 @@ def run_cmd(args: List[str], check_exists: bool = False) -> Optional[str]:
     if args and args[0] == "gcloud" and "--quiet" not in args:
         args = list(args) + ["--quiet"]
 
-    cmd_str = " ".join(args)
+    cmd_str = re.sub(r"DATABASE_URL=[^,\s]+", "DATABASE_URL=***", " ".join(args))
     logging.info("Executing: %s", cmd_str)
     try:
         result = subprocess.run(args, capture_output=True, text=True, check=True, stdin=subprocess.DEVNULL)
@@ -103,12 +104,17 @@ def provision_cloud_run_job(
     ], check_exists=True)
 
     action = "update" if existing else "create"
+    env_vars = f"USE_BIGQUERY=true,GCP_PROJECT={project_id},GOOGLE_CLOUD_PROJECT={project_id}"
+    database_url = os.getenv("DATABASE_URL")
+    if job_name == "sync-vectors-job" and database_url:
+        env_vars = f"{env_vars},DATABASE_URL={database_url}"
+
     cmd = [
         "gcloud", "run", "jobs", action, job_name,
         "--image", image,
         "--command", "python",
         "--args", script_path,
-        "--set-env-vars", f"USE_BIGQUERY=true,GCP_PROJECT={project_id},GOOGLE_CLOUD_PROJECT={project_id}",
+        "--set-env-vars", env_vars,
         "--region", location,
         "--project", project_id,
     ]
