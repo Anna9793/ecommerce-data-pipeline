@@ -96,16 +96,12 @@ def test_product_advisor_service_advise(mock_search, mock_gen_model, mock_embed_
     sent_prompt = mock_model_instance.generate_content.call_args[0][0]
     assert "Details: Product: ..." in sent_prompt
 
-@patch("app.rag_service.vertexai.init")
-@patch("app.rag_service.TextEmbeddingModel.from_pretrained")
-@patch("app.rag_service.GenerativeModel")
-def test_product_advisor_search_returns_empty_without_embedding_model(mock_gen_model, mock_embed_model, mock_vertex):
+def test_product_advisor_search_fail_fast_without_embedding_model():
     from app.rag_service import ProductAdvisorService
     service = ProductAdvisorService()
 
-    results = service.search_products("cozy winter gifts", budget_max=10.0, top_k=2)
-
-    assert results == []
+    with pytest.raises(RuntimeError, match="requires cloud mode"):
+        service.search_products("cozy winter gifts", budget_max=10.0, top_k=2)
 
 
 @patch("app.rag_service.vertexai.init")

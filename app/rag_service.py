@@ -29,32 +29,24 @@ class ProductAdvisorService:
             self.embedding_model = TextEmbeddingModel.from_pretrained("text-embedding-004")
             self.gemini_model = GenerativeModel("gemini-1.5-flash")
 
-    def get_query_embedding(self, query_text: str) -> Optional[List[float]]:
-        """
-        Generates a 768-dimensional embedding for user query using Vertex AI text-embedding-004.
-        Fails fast if Vertex AI fails in cloud mode.
-        """
-        if self.embedding_model:
-            try:
-                inputs = [TextEmbeddingInput(query_text, "RETRIEVAL_QUERY")]
-                embeddings = self.embedding_model.get_embeddings(inputs)
-                return embeddings[0].values
-            except Exception as e:
-                logger.error("Vertex query embedding failed: %s", e)
-                raise RuntimeError(f"Vertex AI query embedding failed: {e}") from e
-                
-        return None
+    def get_query_embedding(self, query_text: str) -> List[float]:
+        """Generates a 768-dimensional embedding for user query using Vertex AI text-embedding-004."""
+        if not self.embedding_model:
+            raise RuntimeError(
+                "ProductAdvisorService requires cloud mode (USE_BIGQUERY=true) "
+                "with Vertex AI initialized."
+            )
+        try:
+            inputs = [TextEmbeddingInput(query_text, "RETRIEVAL_QUERY")]
+            embeddings = self.embedding_model.get_embeddings(inputs)
+            return embeddings[0].values
+        except Exception as e:
+            logger.error("Vertex query embedding failed: %s", e)
+            raise RuntimeError(f"Vertex AI query embedding failed: {e}") from e
 
     def search_products(self, query_text: str, budget_max: Optional[float] = None, top_k: int = 4) -> list:
         """Retrieves top products from pgvector filtered by optional budget."""
-        if not self.embedding_model:
-            logger.warning("Embedding model unavailable; returning empty product search results.")
-            return []
-
         query_vector = self.get_query_embedding(query_text)
-        if not query_vector:
-            return []
-
         return search_product_catalog_pgvector(query_vector, budget_max=budget_max, top_k=top_k) or []
 
     def advise(self, query_text: str, budget_max: Optional[float] = None, top_k: int = 4) -> dict:
