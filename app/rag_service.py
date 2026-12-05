@@ -1,11 +1,14 @@
 import os
 import json
+import logging
 from typing import Optional, List
 import vertexai
 from vertexai.language_models import TextEmbeddingModel, TextEmbeddingInput
 from vertexai.generative_models import GenerativeModel, GenerationConfig
 from app.db_postgres import search_product_catalog_pgvector
 from app.schemas import ProductAdvisorResponse
+
+logger = logging.getLogger(__name__)
 
 # ==========================================
 # Product Advisor RAG Service (GiftShop UK)
@@ -58,6 +61,11 @@ class ProductAdvisorService:
             )
 
         retrieved_products = self.search_products(query_text, budget_max=budget_max, top_k=top_k)
+        logger.info(
+            "RAG retrieval returned %d candidates (budget_max=%s)",
+            len(retrieved_products),
+            budget_max,
+        )
         if not retrieved_products:
             return {
                 "store_name": STORE_NAME,
