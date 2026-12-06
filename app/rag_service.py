@@ -69,9 +69,8 @@ class ProductAdvisorService:
         )
         if not retrieved_products:
             return {
-                "store_name": STORE_NAME,
                 "user_query": query_text,
-                "budget_applied": budget_max,
+                "budget_applied": budget_max or 0.0,
                 "intro_message": f"No matching products were found in {STORE_NAME} for \"{query_text}\".",
                 "recommendations": [],
                 "shopping_tip": "Try broadening your search terms or increasing your budget limit.",
@@ -122,9 +121,8 @@ class ProductAdvisorService:
             ]
 
             return {
-                "store_name": STORE_NAME,
                 "user_query": query_text,
-                "budget_applied": budget_max,
+                "budget_applied": budget_max or 0.0,
                 "intro_message": data["intro_message"],
                 "recommendations": recs,
                 "shopping_tip": data["shopping_tip"],
