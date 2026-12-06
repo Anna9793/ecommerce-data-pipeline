@@ -54,10 +54,12 @@ class RecommendedProduct(BaseModel):
     similarity: float = Field(description="Vector match similarity score between 0.0 and 1.0")
     why_recommended: str = Field(description="1-2 sentences explaining why this matches the user's request")
 
-class ProductAdvisorResponse(BaseModel):
-    user_query: str = Field(description="Original user search request")
-    budget_applied: float = Field(default=0.0, description="Max budget constraint if applied, or 0.0 if not specified")
+class AdvisorLLMOutput(BaseModel):
     intro_message: str = Field(description="Warm, helpful 1-2 sentence assistant opening")
     recommendations: List[RecommendedProduct] = Field(description="List of top matching products with justifications")
     shopping_tip: str = Field(description="A helpful styling, gifting, or shopping tip")
+
+class ProductAdvisorResponse(AdvisorLLMOutput):
+    user_query: str = Field(description="Original user search request")
+    budget_applied: Optional[float] = Field(default=None, description="Max budget constraint if applied, or None if not specified")
 
