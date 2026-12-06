@@ -9,8 +9,6 @@ client = TestClient(app)
 def test_rag_advisor_endpoint(mock_service_class):
     mock_instance = mock_service_class.return_value
     mock_instance.advise.return_value = {
-        "user_query": "Cozy winter gift under $20",
-        "budget_applied": 20.0,
         "intro_message": "Here are wonderful cozy winter gifts matching your budget!",
         "recommendations": [
             {
@@ -33,8 +31,7 @@ def test_rag_advisor_endpoint(mock_service_class):
     
     assert response.status_code == 200
     data = response.json()
-    assert data["user_query"] == "Cozy winter gift under $20"
-    assert data["budget_applied"] == 20.0
+    assert "intro_message" in data
     assert len(data["recommendations"]) == 1
     assert data["recommendations"][0]["stock_code"] == "85123A"
     assert "why_recommended" in data["recommendations"][0]
@@ -81,13 +78,13 @@ def test_product_advisor_service_advise(mock_search, mock_gen_model, mock_embed_
     
     mock_model_instance = mock_gen_model.return_value
     mock_response = mock_model_instance.generate_content.return_value
-    mock_response.text = '{"user_query": "party decor", "intro_message": "Here are festive decor picks!", "recommendations": [{"stock_code": "47566", "description": "PARTY BUNTING", "category": "Party", "unit_price": 4.95, "similarity": 0.88, "why_recommended": "Vibrant party bunting adds instant festive energy."}], "shopping_tip": "Hang above the dessert table!"}'
+    mock_response.text = '{"intro_message": "Here are festive decor picks!", "recommendations": [{"stock_code": "47566", "description": "PARTY BUNTING", "category": "Party", "unit_price": 4.95, "similarity": 0.88, "why_recommended": "Vibrant party bunting adds instant festive energy."}], "shopping_tip": "Hang above the dessert table!"}'
     
     from app.rag_service import ProductAdvisorService
     service = ProductAdvisorService()
     advice = service.advise("party decor", budget_max=10.0, top_k=1)
     
-    assert advice["user_query"] == "party decor"
+    assert advice["intro_message"] == "Here are festive decor picks!"
     assert len(advice["recommendations"]) == 1
     assert advice["recommendations"][0]["why_recommended"] == "Vibrant party bunting adds instant festive energy."
     assert "shopping_tip" in advice

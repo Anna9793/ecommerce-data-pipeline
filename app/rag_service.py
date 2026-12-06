@@ -6,7 +6,7 @@ import vertexai
 from vertexai.language_models import TextEmbeddingModel, TextEmbeddingInput
 from vertexai.generative_models import GenerativeModel, GenerationConfig
 from app.db_postgres import search_product_catalog_pgvector
-from app.schemas import AdvisorLLMOutput
+from app.schemas import ProductAdvisorResponse
 
 logger = logging.getLogger(__name__)
 
@@ -69,8 +69,6 @@ class ProductAdvisorService:
         )
         if not retrieved_products:
             return {
-                "user_query": query_text,
-                "budget_applied": budget_max,
                 "intro_message": f"No matching products were found in {STORE_NAME} for \"{query_text}\".",
                 "recommendations": [],
                 "shopping_tip": "Try broadening your search terms or increasing your budget limit.",
@@ -103,7 +101,7 @@ class ProductAdvisorService:
         try:
             config = GenerationConfig(
                 response_mime_type="application/json",
-                response_schema=AdvisorLLMOutput.model_json_schema()
+                response_schema=ProductAdvisorResponse.model_json_schema()
             )
             response = self.gemini_model.generate_content(prompt, generation_config=config)
             data = json.loads(response.text)
@@ -121,8 +119,6 @@ class ProductAdvisorService:
             ]
 
             return {
-                "user_query": query_text,
-                "budget_applied": budget_max,
                 "intro_message": data["intro_message"],
                 "recommendations": recs,
                 "shopping_tip": data["shopping_tip"],
