@@ -8,9 +8,9 @@ class ClusterFeatures(BaseModel):
 
 class ClusterPredictionRequest(BaseModel):
     customer_id: Optional[str] = None
-    recency: Optional[float] = None
-    frequency: Optional[float] = None
-    avg_order_value: Optional[float] = None
+    recency: Optional[float] = Field(None, ge=0.0)
+    frequency: Optional[float] = Field(None, ge=0.0)
+    avg_order_value: Optional[float] = Field(None, ge=0.0)
 
 class ClusterPredictionResponse(BaseModel):
     customer_id: Optional[str] = Field(None, description="Customer identifier")
@@ -27,24 +27,24 @@ class ChurnFeatures(BaseModel):
 
 class ChurnPredictionRequest(BaseModel):
     customer_id: Optional[str] = None
-    recency: Optional[float] = None
-    frequency: Optional[float] = None
-    avg_order_value: Optional[float] = None
-    spending_velocity: Optional[float] = None
-    cancellation_rate: Optional[float] = None
-    preferred_shopping_hour: Optional[int] = None
+    recency: Optional[float] = Field(None, ge=0.0)
+    frequency: Optional[float] = Field(None, ge=0.0)
+    avg_order_value: Optional[float] = Field(None, ge=0.0)
+    spending_velocity: Optional[float] = Field(None, ge=0.0)
+    cancellation_rate: Optional[float] = Field(None, ge=0.0, le=1.0)
+    preferred_shopping_hour: Optional[int] = Field(None, ge=0, le=23)
     threshold: Optional[float] = Field(None, ge=0.0, le=1.0, description="Custom decision threshold (default: 0.40)")
 
 class ChurnPredictionResponse(BaseModel):
-    customer_id: Optional[str] = None
-    churn_probability: float
-    is_churn: int
+    customer_id: Optional[str] = Field(None, description="Customer identifier")
+    churn_probability: float = Field(description="Predicted churn probability between 0.0 and 1.0")
+    is_churn: int = Field(description="Binary churn prediction (0 = active, 1 = churn)")
     threshold_applied: float = Field(0.40, description="Decision threshold applied for churn classification")
 
 class ProductAdvisorRequest(BaseModel):
-    query: str = Field(..., description="Customer natural language search query")
-    budget_max: Optional[float] = Field(None, description="Optional maximum price filter")
-    top_k: Optional[int] = Field(4, description="Number of products to retrieve")
+    query: str = Field(..., min_length=1, description="Customer natural language search query")
+    budget_max: Optional[float] = Field(None, gt=0.0, description="Optional maximum price filter")
+    top_k: int = Field(4, ge=1, le=20, description="Number of products to retrieve")
 
 class ProductJustification(BaseModel):
     stock_code: str = Field(description="Product SKU code from the provided candidates")
@@ -59,7 +59,7 @@ class RecommendedProduct(BaseModel):
     stock_code: str = Field(description="Product SKU code")
     description: str = Field(description="Product title")
     category: str = Field(description="Product category")
-    unit_price: float = Field(description="Unit price in USD")
+    unit_price: float = Field(description="Unit price in GBP")
     similarity: float = Field(description="Vector match similarity score between 0.0 and 1.0")
     why_recommended: str = Field(description="1-2 sentences explaining why this matches the user's request")
 

@@ -181,3 +181,16 @@ def test_product_advisor_advise_gemini_fail_fast(mock_search, mock_gen_model, mo
 
     with pytest.raises(RuntimeError, match="Vertex AI Gemini advisor failed"):
         service.advise("party decor")
+
+
+@pytest.mark.parametrize("payload", [
+    {"query": ""},
+    {"query": "tea set", "budget_max": 0},
+    {"query": "tea set", "budget_max": -5.0},
+    {"query": "tea set", "top_k": 0},
+    {"query": "tea set", "top_k": 50},
+    {"query": "tea set", "top_k": None},
+])
+def test_rag_advisor_rejects_invalid_request(payload):
+    response = client.post("/rag/advisor", json=payload)
+    assert response.status_code == 422
