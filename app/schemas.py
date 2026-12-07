@@ -46,6 +46,15 @@ class ProductAdvisorRequest(BaseModel):
     budget_max: Optional[float] = Field(None, description="Optional maximum price filter")
     top_k: Optional[int] = Field(4, description="Number of products to retrieve")
 
+class ProductJustification(BaseModel):
+    stock_code: str = Field(description="Product SKU code from the provided candidates")
+    why_recommended: str = Field(description="1-2 sentences explaining why this matches the user's request")
+
+class AdvisorLLMOutput(BaseModel):
+    intro_message: str = Field(description="Warm, helpful 1-2 sentence assistant opening")
+    recommendations: List[ProductJustification] = Field(description="Justifications for the matching candidate products")
+    shopping_tip: str = Field(description="A helpful styling, gifting, or shopping tip")
+
 class RecommendedProduct(BaseModel):
     stock_code: str = Field(description="Product SKU code")
     description: str = Field(description="Product title")
@@ -54,12 +63,10 @@ class RecommendedProduct(BaseModel):
     similarity: float = Field(description="Vector match similarity score between 0.0 and 1.0")
     why_recommended: str = Field(description="1-2 sentences explaining why this matches the user's request")
 
-class AdvisorLLMOutput(BaseModel):
+class ProductAdvisorResponse(BaseModel):
+    user_query: str = Field(description="Original user search request")
+    budget_applied: Optional[float] = Field(default=None, description="Max budget constraint if applied, or None if not specified")
     intro_message: str = Field(description="Warm, helpful 1-2 sentence assistant opening")
     recommendations: List[RecommendedProduct] = Field(description="List of top matching products with justifications")
     shopping_tip: str = Field(description="A helpful styling, gifting, or shopping tip")
-
-class ProductAdvisorResponse(AdvisorLLMOutput):
-    user_query: str = Field(description="Original user search request")
-    budget_applied: Optional[float] = Field(default=None, description="Max budget constraint if applied, or None if not specified")
 

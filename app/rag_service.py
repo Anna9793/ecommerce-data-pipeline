@@ -16,6 +16,13 @@ logger = logging.getLogger(__name__)
 
 STORE_NAME = "GiftShop UK Boutique"
 STORE_DESCRIPTION = "specialized boutique gift, vintage tea sets, home decor, ambient lighting, and holiday lifestyle shop"
+SYSTEM_INSTRUCTION = (
+    f"You are a personal shopper for {STORE_NAME}, a {STORE_DESCRIPTION}. "
+    "Recommend the retrieved catalog candidates based on the customer's query and budget. "
+    "If the customer asks for items the store does not sell, politely explain our specialty "
+    "and recommend the closest matches from the provided candidates. "
+    "Only reference stock_code values present in the provided candidates."
+)
 
 
 class ProductAdvisorService:
@@ -28,7 +35,10 @@ class ProductAdvisorService:
             vertexai.init(project=self.project_id, location="us-central1")
             self.embedding_model = TextEmbeddingModel.from_pretrained("text-embedding-004")
             vertexai.init(project=self.project_id, location="global")
-            self.gemini_model = GenerativeModel("gemini-4-carbon")
+            self.gemini_model = GenerativeModel(
+                "gemini-4-carbon",
+                system_instruction=SYSTEM_INSTRUCTION,
+            )
 
     def get_query_embedding(self, query_text: str) -> List[float]:
         """Generates a 768-dimensional embedding for user query using Vertex AI text-embedding-004."""
@@ -76,41 +86,38 @@ class ProductAdvisorService:
                 "shopping_tip": "Try broadening your search terms or increasing your budget limit.",
             }
         
-        products_context = json.dumps(retrieved_products, indent=2)
+        prompt_payload = {
+            "customer_query": query_text,
+            "budget_max": budget_max,
+            "candidates": retrieved_products,
+        }
 
-        prompt = f"""
-        You are an expert E-Commerce Personal Shopper & Product Advisor Agent for '{STORE_NAME}', a {STORE_DESCRIPTION}.
-        
-        CUSTOMER SEARCH QUERY: "{query_text}"
-        APPLIED BUDGET LIMIT: {f"${budget_max:.2f}" if budget_max else "None specified"}
-        
-        RETRIEVED CATALOG CANDIDATES (Retrieved via store catalog semantic search):
-        {products_context}
-        
-        INSTRUCTIONS:
-        1. Write a friendly, engaging intro message tailored to '{STORE_NAME}'. If the customer asked for items our store does not sell, politely clarify our store's specialty and recommend the closest high-quality match from our catalog.
-        2. For each retrieved product, provide a specific justification ('why_recommended') explaining why it perfectly matches their search.
-        3. Provide an insightful 'shopping_tip' aligned with '{STORE_NAME}' products (e.g. holiday gift wrapping, ambient lighting, or tea set care).
-        """
-        
         try:
             config = GenerationConfig(
                 response_mime_type="application/json",
-                response_schema=AdvisorLLMOutput.model_json_schema()
+                response_schema=AdvisorLLMOutput.model_json_schema(),
             )
-            response = self.gemini_model.generate_content(prompt, generation_config=config)
+            response = self.gemini_model.generate_content(
+                json.dumps(prompt_payload, indent=2),
+                generation_config=config,
+            )
             data = json.loads(response.text)
 
+            justifications = {
+                item["stock_code"]: item["why_recommended"]
+                for item in data.get("recommendations", [])
+            }
             recs = [
                 {
-                    "stock_code": item["stock_code"],
-                    "description": item["description"],
-                    "category": item["category"],
-                    "unit_price": float(item["unit_price"]),
-                    "similarity": float(item["similarity"]),
-                    "why_recommended": item["why_recommended"],
+                    "stock_code": p["stock_code"],
+                    "description": p["description"],
+                    "category": p["category"],
+                    "unit_price": p["unit_price"],
+                    "similarity": p["similarity"],
+                    "why_recommended": justifications[p["stock_code"]],
                 }
-                for item in data.get("recommendations", [])
+                for p in retrieved_products
+                if p["stock_code"] in justifications
             ]
 
             return {

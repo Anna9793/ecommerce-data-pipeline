@@ -81,7 +81,14 @@ def test_product_advisor_service_advise(mock_search, mock_gen_model, mock_embed_
     
     mock_model_instance = mock_gen_model.return_value
     mock_response = mock_model_instance.generate_content.return_value
-    mock_response.text = '{"intro_message": "Here are festive decor picks!", "recommendations": [{"stock_code": "47566", "description": "PARTY BUNTING", "category": "Party", "unit_price": 4.95, "similarity": 0.88, "why_recommended": "Vibrant party bunting adds instant festive energy."}], "shopping_tip": "Hang above the dessert table!"}'
+    mock_response.text = (
+        '{"intro_message": "Here are festive decor picks!", '
+        '"recommendations": ['
+        '{"stock_code": "47566", "why_recommended": "Vibrant party bunting adds instant festive energy."}, '
+        '{"stock_code": "HALLUCINATED_SKU", "why_recommended": "Should be filtered out."}'
+        '], '
+        '"shopping_tip": "Hang above the dessert table!"}'
+    )
     
     from app.rag_service import ProductAdvisorService
     service = ProductAdvisorService()
@@ -91,9 +98,17 @@ def test_product_advisor_service_advise(mock_search, mock_gen_model, mock_embed_
     assert advice["budget_applied"] == 10.0
     assert advice["intro_message"] == "Here are festive decor picks!"
     assert len(advice["recommendations"]) == 1
-    assert advice["recommendations"][0]["why_recommended"] == "Vibrant party bunting adds instant festive energy."
+    assert advice["recommendations"][0] == {
+        "stock_code": "47566",
+        "description": "PARTY BUNTING",
+        "category": "Party & Celebration",
+        "unit_price": 4.95,
+        "similarity": 0.88,
+        "why_recommended": "Vibrant party bunting adds instant festive energy.",
+    }
     assert "shopping_tip" in advice
     sent_prompt = mock_model_instance.generate_content.call_args[0][0]
+    assert '"customer_query": "party decor"' in sent_prompt
     assert '"document_text": "Product: ..."' in sent_prompt
 
 def test_product_advisor_search_fail_fast_without_embedding_model():
