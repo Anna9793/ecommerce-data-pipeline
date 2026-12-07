@@ -1,5 +1,4 @@
 from pydantic import BaseModel, Field
-from typing import Optional, List
 
 class ClusterFeatures(BaseModel):
     recency: float = Field(description="Days since last customer transaction")
@@ -7,13 +6,13 @@ class ClusterFeatures(BaseModel):
     avg_order_value: float = Field(description="Average order monetary value")
 
 class ClusterPredictionRequest(BaseModel):
-    customer_id: Optional[str] = None
-    recency: Optional[float] = Field(None, ge=0.0)
-    frequency: Optional[float] = Field(None, ge=0.0)
-    avg_order_value: Optional[float] = Field(None, ge=0.0)
+    customer_id: str | None = None
+    recency: float | None = Field(None, ge=0.0)
+    frequency: float | None = Field(None, ge=0.0)
+    avg_order_value: float | None = Field(None, ge=0.0)
 
 class ClusterPredictionResponse(BaseModel):
-    customer_id: Optional[str] = Field(None, description="Customer identifier")
+    customer_id: str | None = Field(None, description="Customer identifier")
     cluster: int = Field(description="Assigned RFM cluster index")
     label: str = Field(description="Human-readable RFM segment label")
 
@@ -26,24 +25,24 @@ class ChurnFeatures(BaseModel):
     preferred_shopping_hour: int = Field(description="Peak shopping hour of day (0-23)")
 
 class ChurnPredictionRequest(BaseModel):
-    customer_id: Optional[str] = None
-    recency: Optional[float] = Field(None, ge=0.0)
-    frequency: Optional[float] = Field(None, ge=0.0)
-    avg_order_value: Optional[float] = Field(None, ge=0.0)
-    spending_velocity: Optional[float] = Field(None, ge=0.0)
-    cancellation_rate: Optional[float] = Field(None, ge=0.0, le=1.0)
-    preferred_shopping_hour: Optional[int] = Field(None, ge=0, le=23)
-    threshold: Optional[float] = Field(None, ge=0.0, le=1.0, description="Custom decision threshold (default: 0.40)")
+    customer_id: str | None = None
+    recency: float | None = Field(None, ge=0.0)
+    frequency: float | None = Field(None, ge=0.0)
+    avg_order_value: float | None = Field(None, ge=0.0)
+    spending_velocity: float | None = Field(None, ge=0.0)
+    cancellation_rate: float | None = Field(None, ge=0.0, le=1.0)
+    preferred_shopping_hour: int | None = Field(None, ge=0, le=23)
+    threshold: float | None = Field(None, ge=0.0, le=1.0, description="Custom decision threshold (default: 0.40)")
 
 class ChurnPredictionResponse(BaseModel):
-    customer_id: Optional[str] = Field(None, description="Customer identifier")
+    customer_id: str | None = Field(None, description="Customer identifier")
     churn_probability: float = Field(description="Predicted churn probability between 0.0 and 1.0")
     is_churn: int = Field(description="Binary churn prediction (0 = active, 1 = churn)")
     threshold_applied: float = Field(0.40, description="Decision threshold applied for churn classification")
 
 class ProductAdvisorRequest(BaseModel):
     query: str = Field(min_length=1, description="Customer natural language search query")
-    budget_max: Optional[float] = Field(None, gt=0.0, description="Optional maximum price filter")
+    budget_max: float | None = Field(None, gt=0.0, description="Optional maximum price filter")
     top_k: int = Field(4, ge=1, le=20, description="Number of products to retrieve")
 
 class ProductJustification(BaseModel):
@@ -52,7 +51,7 @@ class ProductJustification(BaseModel):
 
 class AdvisorLLMOutput(BaseModel):
     intro_message: str = Field(description="Warm, helpful 1-2 sentence assistant opening")
-    recommendations: List[ProductJustification] = Field(description="Justifications for the matching candidate products")
+    recommendations: list[ProductJustification] = Field(description="Justifications for the matching candidate products")
     shopping_tip: str = Field(description="A helpful styling, gifting, or shopping tip")
 
 class RecommendedProduct(BaseModel):
@@ -65,8 +64,8 @@ class RecommendedProduct(BaseModel):
 
 class ProductAdvisorResponse(BaseModel):
     user_query: str = Field(description="Original user search request")
-    budget_applied: Optional[float] = Field(default=None, description="Max budget constraint if applied, or None if not specified")
+    budget_applied: float | None = Field(default=None, description="Max budget constraint if applied, or None if not specified")
     intro_message: str = Field(description="Warm, helpful 1-2 sentence assistant opening")
-    recommendations: List[RecommendedProduct] = Field(description="List of top matching products with justifications")
+    recommendations: list[RecommendedProduct] = Field(description="List of top matching products with justifications")
     shopping_tip: str = Field(description="A helpful styling, gifting, or shopping tip")
 
