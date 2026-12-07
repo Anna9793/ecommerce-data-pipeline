@@ -117,7 +117,7 @@ def test_reload_models_endpoint(mock_reload):
 
 def test_simulate_endpoint_local_mode(monkeypatch):
     monkeypatch.setenv("USE_BIGQUERY", "false")
-    response = client.post("/simulate?mode=standard&num_records=10")
+    response = client.post("/simulate?days=7")
     assert response.status_code == 200
     assert "mocked" in response.json()["message"]
 

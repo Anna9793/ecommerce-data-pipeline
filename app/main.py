@@ -264,19 +264,16 @@ def reload_models():
 
 
 @app.post("/simulate")
-def simulate_stream_endpoint(mode: str = "standard", num_records: int = 50):
-    from scripts.simulate_stream import generate_mock_transactions, insert_transactions_to_bq
+def simulate_stream_endpoint(days: int = 7, reset: bool = False):
+    from scripts.simulate_stream import replay_next_window, reset_replay
     project_id = os.getenv("GCP_PROJECT", "anna-ml-pipeline")
-    
+
     if os.getenv("USE_BIGQUERY", "false").lower() != "true":
-        return {"status": "success", "message": f"Local simulation mode active (mocked {num_records} records)."}
-        
-    rows = generate_mock_transactions(mode=mode, num_records=num_records)
-    num_inserted = insert_transactions_to_bq(rows, project_id=project_id)
-    return {
-        "status": "success",
-        "message": f"Successfully streamed {num_inserted} transactions to BigQuery in {mode} mode."
-    }
+        return {"status": "success", "message": f"Local replay mode active (mocked {days}-day window, reset={reset})."}
+
+    if reset:
+        return reset_replay(project_id=project_id)
+    return replay_next_window(days=days, project_id=project_id)
 
 
 @app.get("/monitoring/drift")

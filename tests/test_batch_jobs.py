@@ -58,3 +58,65 @@ def test_run_drift_monitor_drift_triggers_retrain(mock_submit, mock_drift):
     assert result["job_name"] == "mock-vertex-job-xyz"
     assert "console_url" in result
     assert mock_submit.called
+
+
+@patch("scripts.simulate_stream.bigquery.Client")
+def test_replay_next_window_inserts_chronological_batch(mock_bq_client):
+    from datetime import datetime, timezone
+    from scripts.simulate_stream import replay_next_window
+
+    mock_client = mock_bq_client.return_value
+    watermark_row = MagicMock(next_ts=datetime(2011, 10, 2, 10, 32, tzinfo=timezone.utc))
+    watermark_job = MagicMock()
+    watermark_job.result.return_value = [watermark_row]
+
+    insert_job = MagicMock()
+    insert_job.num_dml_affected_rows = 14658
+    mock_client.query.side_effect = [watermark_job, insert_job]
+
+    result = replay_next_window(days=7, project_id="test-proj")
+
+    assert result["status"] == "success"
+    assert result["rows_replayed"] == 14658
+    assert result["window_start"] == "2011-10-02T10:32:00+00:00"
+    assert result["window_end"] == "2011-10-09T10:32:00+00:00"
+    assert mock_client.query.call_count == 2
+
+
+@patch("scripts.simulate_stream.bigquery.Client")
+def test_replay_next_window_when_queue_exhausted(mock_bq_client):
+    from scripts.simulate_stream import replay_next_window
+
+    mock_client = mock_bq_client.return_value
+    watermark_job = MagicMock()
+    watermark_job.result.return_value = [MagicMock(next_ts=None)]
+    mock_client.query.return_value = watermark_job
+
+    result = replay_next_window(days=7, project_id="test-proj")
+
+    assert result["status"] == "completed"
+    assert result["rows_replayed"] == 0
+    assert mock_client.query.call_count == 1
+
+
+def test_replay_next_window_rejects_invalid_days():
+    from scripts.simulate_stream import replay_next_window
+
+    with pytest.raises(ValueError, match="days must be at least 1"):
+        replay_next_window(days=0)
+
+
+@patch("scripts.simulate_stream.bigquery.Client")
+def test_reset_replay_deletes_post_cutoff_rows(mock_bq_client):
+    from scripts.simulate_stream import reset_replay
+
+    mock_client = mock_bq_client.return_value
+    delete_job = MagicMock()
+    delete_job.num_dml_affected_rows = 14658
+    mock_client.query.return_value = delete_job
+
+    result = reset_replay(project_id="test-proj")
+
+    assert result["status"] == "reset"
+    assert result["rows_removed"] == 14658
+    assert result["baseline_cutoff"] == "2011-10-01"
