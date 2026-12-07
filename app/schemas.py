@@ -42,7 +42,7 @@ class ChurnPredictionResponse(BaseModel):
     threshold_applied: float = Field(0.40, description="Decision threshold applied for churn classification")
 
 class ProductAdvisorRequest(BaseModel):
-    query: str = Field(..., min_length=1, description="Customer natural language search query")
+    query: str = Field(min_length=1, description="Customer natural language search query")
     budget_max: Optional[float] = Field(None, gt=0.0, description="Optional maximum price filter")
     top_k: int = Field(4, ge=1, le=20, description="Number of products to retrieve")
 
