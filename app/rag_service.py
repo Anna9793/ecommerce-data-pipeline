@@ -105,7 +105,7 @@ class ProductAdvisorService:
 
             justifications = {
                 item["stock_code"]: item["why_recommended"]
-                for item in data.get("recommendations", [])
+                for item in data["recommendations"]
             }
             recs = [
                 {
