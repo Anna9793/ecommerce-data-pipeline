@@ -76,14 +76,7 @@ class ProductAdvisorService:
                 "shopping_tip": "Try broadening your search terms or increasing your budget limit.",
             }
         
-        products_context = ""
-        for idx, p in enumerate(retrieved_products, 1):
-            doc_context = f" | Details: {p['document_text']}" if p.get("document_text") else ""
-            products_context += (
-                f"{idx}. Code: {p['stock_code']} | '{p['description']}' | "
-                f"Category: {p['category']} | Price: ${p['unit_price']:.2f} | "
-                f"Match Score: {p['similarity']*100:.1f}%{doc_context}\n"
-            )
+        products_context = json.dumps(retrieved_products, indent=2)
 
         prompt = f"""
         You are an expert E-Commerce Personal Shopper & Product Advisor Agent for '{STORE_NAME}', a {STORE_DESCRIPTION}.

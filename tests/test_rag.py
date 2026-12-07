@@ -94,7 +94,7 @@ def test_product_advisor_service_advise(mock_search, mock_gen_model, mock_embed_
     assert advice["recommendations"][0]["why_recommended"] == "Vibrant party bunting adds instant festive energy."
     assert "shopping_tip" in advice
     sent_prompt = mock_model_instance.generate_content.call_args[0][0]
-    assert "Details: Product: ..." in sent_prompt
+    assert '"document_text": "Product: ..."' in sent_prompt
 
 def test_product_advisor_search_fail_fast_without_embedding_model():
     from app.rag_service import ProductAdvisorService
