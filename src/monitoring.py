@@ -3,7 +3,6 @@ import logging
 import numpy as np
 import pandas as pd
 from scipy.stats import ks_2samp
-from config.paths import GOLD_RFM
 
 logger = logging.getLogger(__name__)
 
@@ -20,38 +19,30 @@ KS_STATISTIC_THRESHOLD = 0.10
 
 
 def _load_baseline_and_target(project_id: str) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """Loads baseline and live target feature tables (BigQuery in cloud mode, GOLD_RFM locally)."""
-    use_bigquery = os.getenv("USE_BIGQUERY", "false").lower() == "true"
+    """Loads baseline snapshot and live target feature tables from BigQuery."""
+    if os.getenv("USE_BIGQUERY", "false").lower() != "true":
+        raise RuntimeError(
+            "Feature drift monitoring requires cloud mode (USE_BIGQUERY=true) "
+            "or explicit baseline_df and target_df DataFrames."
+        )
 
-    if use_bigquery:
-        from google.cloud import bigquery
+    from google.cloud import bigquery
 
-        client = bigquery.Client(project=project_id)
-        logger.info("Loading baseline and live customer features from BigQuery (%s)...", project_id)
-        baseline_df = client.query(
-            f"SELECT * FROM `{project_id}.retail_data.customer_features_baseline`"
-        ).to_dataframe()
-        target_df = client.query(
-            f"SELECT * FROM `{project_id}.retail_data.customer_features`"
-        ).to_dataframe()
-    else:
-        if not os.path.exists(GOLD_RFM):
-            raise FileNotFoundError(
-                f"Baseline RFM file not found at {GOLD_RFM}. Run the feature pipeline or enable USE_BIGQUERY=true."
-            )
-        baseline_df = pd.read_csv(GOLD_RFM)
-        target_df = baseline_df.copy()
-
-    if baseline_df.empty:
-        raise RuntimeError("Baseline feature dataset is empty; cannot evaluate drift.")
-    if target_df.empty:
-        raise RuntimeError("Live target feature dataset is empty; cannot evaluate drift.")
-
+    client = bigquery.Client(project=project_id)
+    logger.info("Loading baseline and live customer features from BigQuery (%s)...", project_id)
+    baseline_df = client.query(
+        f"SELECT * FROM `{project_id}.retail_data.customer_features_baseline`"
+    ).to_dataframe()
+    target_df = client.query(
+        f"SELECT * FROM `{project_id}.retail_data.customer_features`"
+    ).to_dataframe()
     return baseline_df, target_df
 
 
 def calculate_feature_drift(
     project_id: str | None = None,
+    baseline_df: pd.DataFrame | None = None,
+    target_df: pd.DataFrame | None = None,
     p_value_threshold: float = P_VALUE_THRESHOLD,
     ks_threshold: float = KS_STATISTIC_THRESHOLD,
 ) -> dict:
@@ -61,8 +52,14 @@ def calculate_feature_drift(
     significant (p_value < p_value_threshold) and practically meaningful
     (ks_statistic > ks_threshold).
     """
-    resolved_project = project_id or os.getenv("GCP_PROJECT", "anna-ml-pipeline")
-    baseline_df, target_df = _load_baseline_and_target(resolved_project)
+    if baseline_df is None or target_df is None:
+        resolved_project = project_id or os.getenv("GCP_PROJECT", "anna-ml-pipeline")
+        baseline_df, target_df = _load_baseline_and_target(resolved_project)
+
+    if baseline_df.empty:
+        raise RuntimeError("Baseline feature dataset is empty; cannot evaluate drift.")
+    if target_df.empty:
+        raise RuntimeError("Live target feature dataset is empty; cannot evaluate drift.")
 
     results = {}
     drift_detected = False
@@ -105,6 +102,7 @@ if __name__ == "__main__":
     import argparse
     import json
 
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(name)s - %(message)s")
     argparse.ArgumentParser(description="Evaluate feature drift between baseline and live customer features.").parse_args()
     drift_report = calculate_feature_drift()
     print(json.dumps(drift_report, indent=2))
