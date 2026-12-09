@@ -1,17 +1,25 @@
 """Provisions Cloud Run Jobs, Pub/Sub topics, Push Subscriptions, and Cloud Scheduler on GCP."""
 
+import argparse
+import json
+import logging
 import os
 import re
-import sys
-import logging
-import argparse
 import subprocess
-from typing import List, Optional, Dict
+import sys
 
-logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s")
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
+
+logger = logging.getLogger(__name__)
+
+CLOUD_RUN_JOBS = [
+    ("sync-features-job", "scripts/sync_feature_store.py"),
+    ("sync-vectors-job", "scripts/sync_product_vectors.py"),
+    ("drift-monitor-job", "scripts/run_drift_monitor.py"),
+]
 
 
-def run_cmd(args: List[str], check_exists: bool = False) -> Optional[str]:
+def run_cmd(args: list[str], check_exists: bool = False) -> str | None:
     """
     Executes a shell command via subprocess.
     Uses stdin=subprocess.DEVNULL to prevent gcloud from hanging on interactive prompts.
@@ -20,27 +28,26 @@ def run_cmd(args: List[str], check_exists: bool = False) -> Optional[str]:
         args = list(args) + ["--quiet"]
 
     cmd_str = re.sub(r"DATABASE_URL=[^,\s]+", "DATABASE_URL=***", " ".join(args))
-    logging.info("Executing: %s", cmd_str)
+    logger.info("Executing: %s", cmd_str)
     try:
         result = subprocess.run(args, capture_output=True, text=True, check=True, stdin=subprocess.DEVNULL)
         return result.stdout.strip()
     except subprocess.CalledProcessError as e:
         if check_exists:
-            logging.debug("Resource existence check returned non-zero (not found): %s", cmd_str)
+            logger.debug("Resource existence check returned non-zero (not found): %s", cmd_str)
             return None
-        logging.error("Command failed: %s\nError output: %s", cmd_str, e.stderr)
+        logger.error("Command failed: %s\nError output: %s", cmd_str, e.stderr)
         return None
 
 
-def get_gcp_context() -> Dict[str, str]:
+def get_gcp_context() -> dict[str, str]:
     """Resolves GCP Project ID, Location, Project Number, and Service Account."""
     project_id = os.getenv("GCP_PROJECT") or os.getenv("GOOGLE_CLOUD_PROJECT")
     if not project_id:
         project_id = run_cmd(["gcloud", "config", "get-value", "project"], check_exists=True)
 
     if not project_id or project_id == "(unset)":
-        logging.error("GCP project ID could not be determined. Set GCP_PROJECT or configure gcloud.")
-        sys.exit(1)
+        raise RuntimeError("GCP project ID could not be determined. Set GCP_PROJECT or configure gcloud.")
 
     location = os.getenv("GCP_LOCATION", "us-central1")
     image_tag = os.getenv(
@@ -53,10 +60,7 @@ def get_gcp_context() -> Dict[str, str]:
         check_exists=True,
     )
     if not project_number or not project_number.isdigit():
-        if project_id == "anna-ml-pipeline":
-            project_number = "557448715890"
-        else:
-            project_number = "123456789012"  # fallback mock for local/test
+        raise RuntimeError(f"Could not determine numeric GCP project number for '{project_id}'.")
 
     service_account = f"{project_number}-compute@developer.gserviceaccount.com"
 
@@ -68,20 +72,19 @@ def get_gcp_context() -> Dict[str, str]:
     }
 
 
-
-def provision_pubsub_topic(topic_name: str, context: Dict[str, str]) -> bool:
+def provision_pubsub_topic(topic_name: str, context: dict[str, str]) -> bool:
     """Ensures a Pub/Sub topic exists."""
     project_id = context["project_id"]
-    logging.info("Checking Pub/Sub topic: %s...", topic_name)
+    logger.info("Checking Pub/Sub topic: %s...", topic_name)
     existing = run_cmd(
         ["gcloud", "pubsub", "topics", "describe", topic_name, "--project", project_id],
         check_exists=True,
     )
     if existing:
-        logging.info("Pub/Sub topic '%s' already exists.", topic_name)
+        logger.info("Pub/Sub topic '%s' already exists.", topic_name)
         return True
 
-    logging.info("Creating Pub/Sub topic: %s...", topic_name)
+    logger.info("Creating Pub/Sub topic: %s...", topic_name)
     result = run_cmd(["gcloud", "pubsub", "topics", "create", topic_name, "--project", project_id])
     return result is not None
 
@@ -89,14 +92,14 @@ def provision_pubsub_topic(topic_name: str, context: Dict[str, str]) -> bool:
 def provision_cloud_run_job(
     job_name: str,
     script_path: str,
-    context: Dict[str, str],
+    context: dict[str, str],
 ) -> bool:
     """Creates or updates a Cloud Run Job executing a specific batch script."""
     project_id = context["project_id"]
     location = context["location"]
     image = context["image_tag"]
 
-    logging.info("Checking Cloud Run Job: %s in %s...", job_name, location)
+    logger.info("Checking Cloud Run Job: %s in %s...", job_name, location)
     existing = run_cmd([
         "gcloud", "run", "jobs", "describe", job_name,
         "--region", location,
@@ -121,7 +124,7 @@ def provision_cloud_run_job(
 
     result = run_cmd(cmd)
     if result is not None:
-        logging.info("Successfully %sd Cloud Run Job '%s'.", action, job_name)
+        logger.info("Successfully %sd Cloud Run Job '%s'.", action, job_name)
         return True
     return False
 
@@ -130,7 +133,7 @@ def provision_scheduler_job(
     scheduler_name: str,
     target_job_name: str,
     schedule: str,
-    context: Dict[str, str],
+    context: dict[str, str],
 ) -> bool:
     """
     Provisions a Cloud Scheduler trigger targeting a Cloud Run Job's native REST API.
@@ -141,7 +144,7 @@ def provision_scheduler_job(
     service_account = context["service_account"]
     uri = f"https://{location}-run.googleapis.com/v2/projects/{project_id}/locations/{location}/jobs/{target_job_name}:run"
 
-    logging.info("Checking Cloud Scheduler job: %s...", scheduler_name)
+    logger.info("Checking Cloud Scheduler job: %s...", scheduler_name)
     existing = run_cmd([
         "gcloud", "scheduler", "jobs", "describe", scheduler_name,
         "--location", location,
@@ -167,7 +170,7 @@ def provision_pubsub_push_subscription(
     sub_name: str,
     topic_name: str,
     target_job_name: str,
-    context: Dict[str, str],
+    context: dict[str, str],
 ) -> bool:
     """
     Creates or updates a Pub/Sub Push Subscription delivering events to api-service/events/trigger-job.
@@ -189,14 +192,14 @@ def provision_pubsub_push_subscription(
 
     push_endpoint = f"{api_url}/events/trigger-job?job_name={target_job_name}"
 
-    logging.info("Checking Pub/Sub push subscription: %s...", sub_name)
+    logger.info("Checking Pub/Sub push subscription: %s...", sub_name)
     existing = run_cmd([
         "gcloud", "pubsub", "subscriptions", "describe", sub_name,
         "--project", project_id,
     ], check_exists=True)
 
     if existing:
-        logging.info("Updating existing Pub/Sub push subscription '%s' -> %s...", sub_name, push_endpoint)
+        logger.info("Updating existing Pub/Sub push subscription '%s' -> %s...", sub_name, push_endpoint)
         cmd = [
             "gcloud", "pubsub", "subscriptions", "update", sub_name,
             "--push-endpoint", push_endpoint,
@@ -204,7 +207,7 @@ def provision_pubsub_push_subscription(
             "--project", project_id,
         ]
     else:
-        logging.info("Creating new Pub/Sub push subscription '%s' -> %s...", sub_name, push_endpoint)
+        logger.info("Creating new Pub/Sub push subscription '%s' -> %s...", sub_name, push_endpoint)
         cmd = [
             "gcloud", "pubsub", "subscriptions", "create", sub_name,
             "--topic", topic_name,
@@ -218,11 +221,11 @@ def provision_pubsub_push_subscription(
     return result is not None
 
 
-def execute_cloud_run_job(job_name: str, context: Dict[str, str]) -> bool:
+def execute_cloud_run_job(job_name: str, context: dict[str, str]) -> bool:
     """Executes a Cloud Run Job asynchronously on demand."""
     project_id = context["project_id"]
     location = context["location"]
-    logging.info("Triggering Cloud Run Job '%s' in %s (%s)...", job_name, location, project_id)
+    logger.info("Triggering Cloud Run Job '%s' in %s (%s)...", job_name, location, project_id)
     cmd = [
         "gcloud", "run", "jobs", "execute", job_name,
         "--region", location,
@@ -233,35 +236,16 @@ def execute_cloud_run_job(job_name: str, context: Dict[str, str]) -> bool:
     return result is not None
 
 
-def publish_event(topic_name: str, message: str, context: Dict[str, str]) -> bool:
-    """Publishes an event message to a Pub/Sub topic to trigger its Job via push subscription."""
-    project_id = context["project_id"]
-    logging.info("Publishing message to topic '%s': %s", topic_name, message)
-    cmd = [
-        "gcloud", "pubsub", "topics", "publish", topic_name,
-        f"--message={message}",
-        "--project", project_id,
-    ]
-    result = run_cmd(cmd)
-    return result is not None
-
-
-def setup_all(context: Dict[str, str]) -> None:
+def setup_all(context: dict[str, str]) -> None:
     """Orchestrates provisioning of all Pub/Sub topics, Cloud Run Jobs, Subscriptions, and Schedulers."""
-    logging.info("Starting GCP batch & event-driven infrastructure setup for project %s (%s)...", context["project_id"], context["location"])
+    logger.info("Starting GCP batch & event-driven infrastructure setup for project %s (%s)...", context["project_id"], context["location"])
 
     # 1. Pub/Sub Topics
-    topics = ["catalog-updates", "features-updates"]
-    for t in topics:
-        provision_pubsub_topic(t, context)
+    for topic in ["catalog-updates", "features-updates"]:
+        provision_pubsub_topic(topic, context)
 
     # 2. Cloud Run Jobs
-    jobs = [
-        ("sync-features-job", "scripts/sync_feature_store.py"),
-        ("sync-vectors-job", "scripts/sync_product_vectors.py"),
-        ("drift-monitor-job", "scripts/run_drift_monitor.py"),
-    ]
-    for job_name, script in jobs:
+    for job_name, script in CLOUD_RUN_JOBS:
         provision_cloud_run_job(job_name, script, context)
 
     # 3. Pub/Sub Push Subscriptions (Event-Driven Trigger to Cloud Run Jobs)
@@ -275,10 +259,12 @@ def setup_all(context: Dict[str, str]) -> None:
     # 4. Cloud Scheduler (Failsafe & Periodic Monitoring via REST API)
     provision_scheduler_job("trigger-drift-monitor", "drift-monitor-job", "0 0 * * 0", context)
 
-    logging.info("✅ All batch jobs, Pub/Sub topics, Push Subscriptions, and Schedulers configured successfully.")
+    logger.info("✅ All batch jobs, Pub/Sub topics, Push Subscriptions, and Schedulers configured successfully.")
 
 
 def main():
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(name)s - %(message)s")
+
     parser = argparse.ArgumentParser(description="Setup Cloud Run Jobs, Pub/Sub topics, and event-driven triggers.")
     parser.add_argument("--jobs-only", action="store_true", help="Only provision Cloud Run Jobs.")
     parser.add_argument("--schedulers-only", action="store_true", help="Only provision Cloud Scheduler jobs.")
@@ -299,17 +285,14 @@ def main():
         return
 
     if args.publish:
+        from src.events import publish_event
+
         topic = "catalog-updates" if args.publish == "catalog" else "features-updates"
-        publish_event(topic, args.message, context)
+        publish_event(topic, json.loads(args.message), project_id=context["project_id"])
         return
 
     if args.jobs_only:
-        jobs = [
-            ("sync-features-job", "scripts/sync_feature_store.py"),
-            ("sync-vectors-job", "scripts/sync_product_vectors.py"),
-            ("drift-monitor-job", "scripts/run_drift_monitor.py"),
-        ]
-        for job_name, script in jobs:
+        for job_name, script in CLOUD_RUN_JOBS:
             provision_cloud_run_job(job_name, script, context)
         return
 

@@ -8,7 +8,6 @@ from scripts.setup_cloud_jobs import (
     provision_pubsub_push_subscription,
     provision_scheduler_job,
     execute_cloud_run_job,
-    publish_event,
     setup_all,
 )
 
@@ -146,17 +145,6 @@ def test_execute_cloud_run_job(mock_run_cmd):
     assert "execute" in exec_args
     assert "sync-features-job" in exec_args
     assert "--async" in exec_args
-
-
-@patch("scripts.setup_cloud_jobs.run_cmd")
-def test_publish_event(mock_run_cmd):
-    mock_run_cmd.return_value = "published"
-    ctx = {"project_id": "test-project"}
-    success = publish_event("catalog-updates", '{"action": "test"}', ctx)
-    assert success is True
-    pub_args = mock_run_cmd.call_args[0][0]
-    assert "publish" in pub_args
-    assert "catalog-updates" in pub_args
 
 
 @patch("scripts.setup_cloud_jobs.provision_pubsub_topic")
