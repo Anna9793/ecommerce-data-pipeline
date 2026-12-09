@@ -44,22 +44,36 @@ def close_pool():
             _connection_pool = None
 
 def get_connection():
-    """Fetches an active, pre-established connection from the thread-safe connection pool."""
+    """Fetches a verified live connection from the thread-safe connection pool."""
     pool_inst = get_pool()
     if pool_inst:
         try:
-            return pool_inst.getconn()
+            conn = pool_inst.getconn()
+            if conn.closed:
+                pool_inst.putconn(conn, close=True)
+                return psycopg2.connect(DATABASE_URL)
+            # Ping socket to catch stale SSL connections closed by serverless Postgres (Neon)
+            try:
+                with conn.cursor() as cur:
+                    cur.execute("SELECT 1")
+                conn.rollback()
+                return conn
+            except (psycopg2.OperationalError, psycopg2.InterfaceError):
+                logger.warning("Discarding stale PostgreSQL connection from pool and reconnecting.")
+                pool_inst.putconn(conn, close=True)
+                return psycopg2.connect(DATABASE_URL)
         except Exception as e:
             logger.warning("Failed to get connection from pool: %s. Falling back to direct connect.", e)
     return psycopg2.connect(DATABASE_URL)
 
-def release_connection(conn):
-    """Releases an open connection back to the ThreadedConnectionPool for reuse."""
+def release_connection(conn, close: bool = False):
+    """Releases a connection back to the pool (or discards it if closed/broken)."""
     if conn:
+        should_close = close or bool(getattr(conn, "closed", 0))
         pool_inst = get_pool()
         if pool_inst and hasattr(pool_inst, "putconn"):
             try:
-                pool_inst.putconn(conn)
+                pool_inst.putconn(conn, close=should_close)
                 return
             except Exception:
                 pass
@@ -76,10 +90,14 @@ def get_db_cursor(commit: bool = False):
     """
     conn = get_connection()
     cursor = conn.cursor()
+    discard_conn = False
     try:
         yield cursor
         if commit:
             conn.commit()
+    except (psycopg2.OperationalError, psycopg2.InterfaceError):
+        discard_conn = True
+        raise
     except Exception:
         if commit:
             try:
@@ -92,7 +110,7 @@ def get_db_cursor(commit: bool = False):
             cursor.close()
         except Exception:
             pass
-        release_connection(conn)
+        release_connection(conn, close=discard_conn)
 
 def insert_clustering_prediction(record):
     if os.getenv("USE_BIGQUERY", "false").lower() == "true":
