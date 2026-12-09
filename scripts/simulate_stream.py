@@ -7,13 +7,13 @@ from datetime import timedelta
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 from google.cloud import bigquery
 
-logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s")
+logger = logging.getLogger(__name__)
 
 # Cutoff splitting historical baseline (Dec 2010 - Sep 2011) from real Q4 replay queue (Oct - Dec 2011)
 REPLAY_START_DATE = "2011-10-01"
 
 
-def replay_next_window(days: int = 7, project_id: str = "anna-ml-pipeline") -> dict:
+def replay_next_window(days: int = 7, project_id: str = "anna-ml-pipeline", publish: bool = True) -> dict:
     """
     Replays the next chronological window of real Q4 2011 transactions from
     retail_data.replay_queue into retail_data.transactions.
@@ -37,7 +37,7 @@ def replay_next_window(days: int = 7, project_id: str = "anna-ml-pipeline") -> d
     next_ts = next(iter(client.query(watermark_query).result())).next_ts
 
     if next_ts is None:
-        logging.info("All Q4 replay transactions have already been ingested.")
+        logger.info("All Q4 replay transactions have already been ingested.")
         return {
             "status": "completed",
             "rows_replayed": 0,
@@ -66,12 +66,25 @@ def replay_next_window(days: int = 7, project_id: str = "anna-ml-pipeline") -> d
     job.result()
 
     rows_replayed = job.num_dml_affected_rows or 0
-    logging.info(
+    logger.info(
         "Replayed %d real transactions for window [%s, %s).",
         rows_replayed,
         window_start.isoformat(),
         window_end.isoformat(),
     )
+    if publish and rows_replayed > 0:
+        from src.events import publish_event
+
+        publish_event(
+            "features-updates",
+            {
+                "event": "transactions_replayed",
+                "rows_replayed": rows_replayed,
+                "window_start": window_start.isoformat(),
+                "window_end": window_end.isoformat(),
+            },
+            project_id=project_id,
+        )
     return {
         "status": "success",
         "rows_replayed": rows_replayed,
@@ -93,7 +106,7 @@ def reset_replay(project_id: str = "anna-ml-pipeline") -> dict:
     job.result()
 
     rows_removed = job.num_dml_affected_rows or 0
-    logging.info("Reset replay: removed %d post-%s rows from transactions.", rows_removed, REPLAY_START_DATE)
+    logger.info("Reset replay: removed %d post-%s rows from transactions.", rows_removed, REPLAY_START_DATE)
     return {
         "status": "reset",
         "rows_removed": rows_removed,
@@ -104,13 +117,15 @@ def reset_replay(project_id: str = "anna-ml-pipeline") -> dict:
 if __name__ == "__main__":
     import argparse
 
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(name)s - %(message)s")
     parser = argparse.ArgumentParser(description="Temporal Replay producer for GiftShop UK real Q4 2011 transactions.")
     parser.add_argument("--days", "-d", type=int, default=7, help="Number of real calendar days to replay per run")
     parser.add_argument("--reset", action="store_true", help="Reset transactions table back to the 2011-10-01 baseline")
+    parser.add_argument("--no-publish", action="store_true", help="Skip publishing a features-updates Pub/Sub event after replay")
     args = parser.parse_args()
 
     project = os.getenv("GCP_PROJECT", "anna-ml-pipeline")
     if args.reset:
         reset_replay(project_id=project)
     else:
-        replay_next_window(days=args.days, project_id=project)
+        replay_next_window(days=args.days, project_id=project, publish=not args.no_publish)

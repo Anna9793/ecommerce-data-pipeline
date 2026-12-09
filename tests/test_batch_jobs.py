@@ -60,8 +60,9 @@ def test_run_drift_monitor_drift_triggers_retrain(mock_submit, mock_drift):
     assert mock_submit.called
 
 
+@patch("src.events.publish_event")
 @patch("scripts.simulate_stream.bigquery.Client")
-def test_replay_next_window_inserts_chronological_batch(mock_bq_client):
+def test_replay_next_window_inserts_chronological_batch(mock_bq_client, mock_publish_event):
     from datetime import datetime, timezone
     from scripts.simulate_stream import replay_next_window
 
@@ -81,6 +82,27 @@ def test_replay_next_window_inserts_chronological_batch(mock_bq_client):
     assert result["window_start"] == "2011-10-02T10:32:00+00:00"
     assert result["window_end"] == "2011-10-09T10:32:00+00:00"
     assert mock_client.query.call_count == 2
+    mock_publish_event.assert_called_once()
+    assert mock_publish_event.call_args[0][0] == "features-updates"
+    assert mock_publish_event.call_args[1]["project_id"] == "test-proj"
+
+
+@patch("google.cloud.pubsub_v1.PublisherClient")
+def test_publish_event_sends_json_payload(mock_publisher_cls):
+    from src.events import publish_event
+
+    mock_publisher = mock_publisher_cls.return_value
+    mock_publisher.topic_path.return_value = "projects/test-proj/topics/features-updates"
+    mock_publisher.publish.return_value.result.return_value = "msg-123"
+
+    msg_id = publish_event("features-updates", {"event": "test"}, project_id="test-proj")
+
+    assert msg_id == "msg-123"
+    mock_publisher.topic_path.assert_called_once_with("test-proj", "features-updates")
+    mock_publisher.publish.assert_called_once_with(
+        "projects/test-proj/topics/features-updates",
+        b'{"event": "test"}',
+    )
 
 
 @patch("scripts.simulate_stream.bigquery.Client")

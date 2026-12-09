@@ -3,12 +3,13 @@
 import os
 import logging
 import pandas as pd
-from typing import Optional
 
 from src.bq_queries import (
     build_text_enrichment_query,
     build_vector_embedding_query,
 )
+
+logger = logging.getLogger(__name__)
 
 
 class BigQueryMLEnrichmentService:
@@ -18,7 +19,7 @@ class BigQueryMLEnrichmentService:
     and ML.GENERATE_EMBEDDING (text-embedding-004) for in-warehouse vectorization.
     """
 
-    def __init__(self, project_id: Optional[str] = None, dataset_id: str = "retail_data"):
+    def __init__(self, project_id: str | None = None, dataset_id: str = "retail_data"):
         self.project_id = project_id or os.getenv("GCP_PROJECT", "anna-ml-pipeline")
         self.dataset_id = dataset_id
         self.use_bigquery = os.getenv("USE_BIGQUERY", "false").lower() == "true"
@@ -38,15 +39,20 @@ class BigQueryMLEnrichmentService:
                 source_table=source_table,
                 target_table=target_table,
             )
-            logging.info("Executing BigQuery ML Gemini text enrichment job in project %s...", self.project_id)
+            logger.info("Executing BigQuery ML Gemini text enrichment job in project %s...", self.project_id)
             query_job = client.query(query)
             query_job.result()
-            logging.info("Successfully materialized %s.%s.%s in BigQuery.", self.project_id, self.dataset_id, target_table)
+            logger.info("Successfully materialized %s.%s.%s in BigQuery.", self.project_id, self.dataset_id, target_table)
         except Exception as e:
-            logging.error("BigQuery ML text enrichment job failed: %s", e)
+            logger.error("BigQuery ML text enrichment job failed: %s", e)
             raise RuntimeError(f"BigQuery ML text enrichment job failed: {e}") from e
 
-    def execute_vector_embedding_job(self, source_table: str = "dim_products_enriched", target_table: str = "product_catalog_vectors") -> None:
+    def execute_vector_embedding_job(
+        self,
+        source_table: str = "dim_products_enriched",
+        target_table: str = "product_catalog_vectors",
+        publish: bool = True,
+    ) -> None:
         """
         Executes BigQuery ML text-embedding-004 vector embedding query in-database.
         """
@@ -61,13 +67,25 @@ class BigQueryMLEnrichmentService:
                 source_table=source_table,
                 target_table=target_table,
             )
-            logging.info("Executing BigQuery ML vector embedding job in project %s...", self.project_id)
+            logger.info("Executing BigQuery ML vector embedding job in project %s...", self.project_id)
             query_job = client.query(query)
             query_job.result()
-            logging.info("Successfully materialized %s.%s.%s in BigQuery.", self.project_id, self.dataset_id, target_table)
+            logger.info("Successfully materialized %s.%s.%s in BigQuery.", self.project_id, self.dataset_id, target_table)
         except Exception as e:
-            logging.error("BigQuery ML vector embedding job failed: %s", e)
+            logger.error("BigQuery ML vector embedding job failed: %s", e)
             raise RuntimeError(f"BigQuery ML vector embedding job failed: {e}") from e
+
+        if publish:
+            from src.events import publish_event
+
+            publish_event(
+                "catalog-updates",
+                {
+                    "event": "catalog_vectors_updated",
+                    "table": f"{self.dataset_id}.{target_table}",
+                },
+                project_id=self.project_id,
+            )
 
     def execute_catalog_vectorization_pipeline(self) -> None:
         """
@@ -93,5 +111,5 @@ class BigQueryMLEnrichmentService:
             """
             return client.query(query).to_dataframe()
         except Exception as e:
-            logging.error("Failed to fetch product catalog vectors from BigQuery: %s", e)
+            logger.error("Failed to fetch product catalog vectors from BigQuery: %s", e)
             raise RuntimeError(f"Failed to fetch product catalog vectors from BigQuery: {e}") from e

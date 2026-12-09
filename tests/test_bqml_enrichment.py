@@ -64,8 +64,9 @@ def test_bqml_execute_jobs_fail_fast(mock_bq_client_class):
         service.fetch_catalog_vectors()
 
 
+@patch("src.events.publish_event")
 @patch("google.cloud.bigquery.Client")
-def test_bqml_execute_jobs_in_database(mock_bq_client_class):
+def test_bqml_execute_jobs_in_database(mock_bq_client_class, mock_publish_event):
     mock_client = mock_bq_client_class.return_value
     mock_query_job = MagicMock()
     mock_client.query.return_value = mock_query_job
@@ -77,6 +78,9 @@ def test_bqml_execute_jobs_in_database(mock_bq_client_class):
     service.execute_catalog_vectorization_pipeline()
     assert mock_client.query.call_count == 2
     assert mock_query_job.result.call_count == 2
+    mock_publish_event.assert_called_once()
+    assert mock_publish_event.call_args[0][0] == "catalog-updates"
+    assert mock_publish_event.call_args[1]["project_id"] == "test-project"
 
     # 2. Fetch vectors
     mock_df = pd.DataFrame([{"stock_code": "A1", "embedding": [0.1] * 768}])
