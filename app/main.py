@@ -3,7 +3,7 @@ import uuid
 import time
 import logging
 from contextlib import asynccontextmanager
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import BackgroundTasks, FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 
 from pydantic import ValidationError
@@ -120,7 +120,7 @@ def health_check():
 
 
 @app.post("/predict/clustering", response_model=ClusterPredictionResponse, tags=["Inference"])
-def predict_clustering_endpoint(request: ClusterPredictionRequest):
+def predict_clustering_endpoint(request: ClusterPredictionRequest, background_tasks: BackgroundTasks):
     customer_id = request.customer_id
     
     # 1. Resolve raw data: Online Feature Store lookup vs Direct inputs
@@ -158,7 +158,7 @@ def predict_clustering_endpoint(request: ClusterPredictionRequest):
         "response_time_ms": round(duration_ms, 2)
     }
 
-    insert_clustering_prediction(record)
+    background_tasks.add_task(insert_clustering_prediction, record)
 
     return ClusterPredictionResponse(
         customer_id=customer_id or "unknown",
@@ -168,7 +168,7 @@ def predict_clustering_endpoint(request: ClusterPredictionRequest):
 
 
 @app.post("/predict/churn", response_model=ChurnPredictionResponse, tags=["Inference"])
-def predict_churn_endpoint(request: ChurnPredictionRequest):
+def predict_churn_endpoint(request: ChurnPredictionRequest, background_tasks: BackgroundTasks):
     customer_id = request.customer_id
     
     # 1. Resolve raw data: Online Feature Store lookup vs Direct inputs
@@ -208,7 +208,7 @@ def predict_churn_endpoint(request: ChurnPredictionRequest):
         "response_time_ms": round(duration_ms, 2)
     }
 
-    insert_churn_prediction(record)
+    background_tasks.add_task(insert_churn_prediction, record)
 
     return ChurnPredictionResponse(
         customer_id=customer_id,
