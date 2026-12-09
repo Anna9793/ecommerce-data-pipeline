@@ -26,7 +26,7 @@ def evaluate_drift_and_retrain() -> dict[str, Any]:
         job_name = submit_vertex_training_job()
         project_id = os.getenv("GCP_PROJECT", "anna-ml-pipeline")
         location = os.getenv("GCP_LOCATION", "us-central1")
-        console_url = f"https://console.cloud.google.com/vertex-ai/pipelines/locations/{location}/runs/{job_name}?project={project_id}"
+        console_url = f"https://console.cloud.google.com/vertex-ai/locations/{location}/training/{job_name}?project={project_id}"
         
         logger.info("✅ Retraining job submitted successfully: %s", job_name)
         return {

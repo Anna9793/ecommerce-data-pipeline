@@ -1,66 +1,78 @@
+import logging
 import os
 import sys
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
-import logging
 from google.cloud import aiplatform
 
-logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s")
+logger = logging.getLogger(__name__)
 
-def get_api_service_url(project_id, location="us-central1"):
-    try:
-        from google.cloud import run_v2
-        client = run_v2.ServicesClient()
-        name = f"projects/{project_id}/locations/{location}/services/api-service"
-        service = client.get_service(name=name)
-        logging.info("Resolved live api-service URI: %s", service.uri)
-        return service.uri
-    except Exception as e:
-        logging.warning("Could not fetch api-service URL dynamically: %s. Using fallback.", e)
-        return "http://localhost:8000"
 
-def submit_vertex_training_job():
+def get_api_service_url(project_id: str, location: str = "us-central1") -> str:
+    """Resolves the live Cloud Run api-service URL via env override or Cloud Run v2 REST API."""
+    env_url = os.getenv("API_SERVICE_URL")
+    if env_url:
+        return env_url.rstrip("/")
+
+    import google.auth
+    from google.auth.transport.requests import AuthorizedSession
+
+    credentials, _ = google.auth.default()
+    authed_session = AuthorizedSession(credentials)
+    endpoint = f"https://{location}-run.googleapis.com/v2/projects/{project_id}/locations/{location}/services/api-service"
+    response = authed_session.get(endpoint, timeout=15)
+    response.raise_for_status()
+    uri = response.json()["uri"]
+    logger.info("Resolved live api-service URI: %s", uri)
+    return uri
+
+
+def submit_vertex_training_job() -> str:
+    """Submits a native Vertex AI CustomJob running churn retraining inside the pipeline container image."""
     project_id = os.getenv("GCP_PROJECT", "anna-ml-pipeline")
     location = os.getenv("GCP_LOCATION", "us-central1")
     bucket_name = os.getenv("GCS_BUCKET", "anna-ml-pipeline-bucket")
-    
-    # Resolve the API URL to pass to evaluate_deploy_comp
+    image_uri = os.getenv(
+        "IMAGE_TAG",
+        f"{location}-docker.pkg.dev/{project_id}/ecommerce-ml-pipeline/pipeline-image:latest",
+    )
+
     api_url = get_api_service_url(project_id, location)
-    
-    # 1. Compile the pipeline
-    logging.info("Compiling Kubeflow pipeline...")
-    from pipelines.churn_kfp_pipeline import churn_retraining_pipeline
-    from kfp import compiler
-    
-    pipeline_yaml_path = "churn_pipeline.yaml"
-    compiler.Compiler().compile(
-        pipeline_func=churn_retraining_pipeline,
-        package_path=pipeline_yaml_path
-    )
-    logging.info("Pipeline compiled successfully to %s", pipeline_yaml_path)
-    
-    # 2. Initialize Vertex AI
-    logging.info("Initializing Vertex AI SDK for project: %s in %s", project_id, location)
+
+    logger.info("Initializing Vertex AI SDK for project: %s in %s", project_id, location)
     aiplatform.init(project=project_id, location=location, staging_bucket=f"gs://{bucket_name}")
-    
-    # 3. Create and Run PipelineJob
-    logging.info("Submitting PipelineJob to Vertex AI Pipelines...")
-    pipeline_job = aiplatform.PipelineJob(
-        display_name="churn-prediction-retraining-pipeline",
-        template_path=pipeline_yaml_path,
-        pipeline_root=f"gs://{bucket_name}/pipeline_root",
-        parameter_values={
-            "project_id": project_id,
-            "bucket_name": bucket_name,
-            "api_url": api_url
+
+    worker_pool_specs = [
+        {
+            "machine_spec": {"machine_type": "n1-standard-4"},
+            "replica_count": 1,
+            "container_spec": {
+                "image_uri": image_uri,
+                "command": ["python", "scripts/run_churn.py"],
+                "env": [
+                    {"name": "USE_BIGQUERY", "value": "true"},
+                    {"name": "GCP_PROJECT", "value": project_id},
+                    {"name": "GCS_BUCKET", "value": bucket_name},
+                    {"name": "API_SERVICE_URL", "value": api_url},
+                ],
+            },
         }
+    ]
+
+    logger.info("Submitting Vertex AI CustomJob for churn retraining...")
+    custom_job = aiplatform.CustomJob(
+        display_name="churn-prediction-retraining-job",
+        worker_pool_specs=worker_pool_specs,
     )
-    
-    pipeline_job.submit()
-    logging.info("Vertex AI Pipeline Job submitted successfully! Monitor it in the Google Cloud Console under Vertex AI Pipelines.")
-    return pipeline_job.name
+    custom_job.submit()
+    logger.info("Vertex AI CustomJob submitted successfully: %s", custom_job.name)
+    return custom_job.name
+
 
 if __name__ == "__main__":
-    submit_vertex_training_job()
+    import argparse
 
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(name)s - %(message)s")
+    argparse.ArgumentParser(description="Submit the churn retraining CustomJob to Vertex AI.").parse_args()
+    submit_vertex_training_job()

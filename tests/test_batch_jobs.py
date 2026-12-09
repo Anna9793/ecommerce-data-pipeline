@@ -142,3 +142,50 @@ def test_reset_replay_deletes_post_cutoff_rows(mock_bq_client):
     assert result["status"] == "reset"
     assert result["rows_removed"] == 14658
     assert result["baseline_cutoff"] == "2011-10-01"
+
+
+def test_get_api_service_url_uses_env_var(monkeypatch):
+    from scripts.train_on_vertex import get_api_service_url
+
+    monkeypatch.setenv("API_SERVICE_URL", "https://api.example.com/")
+    assert get_api_service_url("test-proj") == "https://api.example.com"
+
+
+@patch("google.auth.transport.requests.AuthorizedSession")
+@patch("google.auth.default")
+def test_get_api_service_url_via_rest_api(mock_auth_default, mock_authed_session, monkeypatch):
+    from scripts.train_on_vertex import get_api_service_url
+
+    monkeypatch.delenv("API_SERVICE_URL", raising=False)
+    mock_auth_default.return_value = (MagicMock(), "test-proj")
+    mock_resp = mock_authed_session.return_value.get.return_value
+    mock_resp.json.return_value = {"uri": "https://api-service-xyz.a.run.app"}
+
+    uri = get_api_service_url("test-proj", location="us-central1")
+
+    assert uri == "https://api-service-xyz.a.run.app"
+    mock_authed_session.return_value.get.assert_called_once_with(
+        "https://us-central1-run.googleapis.com/v2/projects/test-proj/locations/us-central1/services/api-service",
+        timeout=15,
+    )
+    assert mock_resp.raise_for_status.called
+
+
+@patch("scripts.train_on_vertex.aiplatform")
+@patch("scripts.train_on_vertex.get_api_service_url")
+def test_submit_vertex_training_job_submits_custom_job(mock_get_url, mock_aiplatform):
+    from scripts.train_on_vertex import submit_vertex_training_job
+
+    mock_get_url.return_value = "https://api-service-xyz.a.run.app"
+    mock_job = mock_aiplatform.CustomJob.return_value
+    mock_job.name = "projects/test/locations/us-central1/customJobs/churn-123"
+
+    job_name = submit_vertex_training_job()
+
+    assert job_name == "projects/test/locations/us-central1/customJobs/churn-123"
+    job_kwargs = mock_aiplatform.CustomJob.call_args[1]
+    container_spec = job_kwargs["worker_pool_specs"][0]["container_spec"]
+    assert container_spec["command"] == ["python", "scripts/run_churn.py"]
+    assert container_spec["image_uri"].endswith("pipeline-image:latest")
+    assert {"name": "API_SERVICE_URL", "value": "https://api-service-xyz.a.run.app"} in container_spec["env"]
+    assert mock_job.submit.called
