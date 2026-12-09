@@ -3,15 +3,14 @@
 import os
 import sys
 import logging
-from typing import Dict, Any
+from typing import Any
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
-logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s")
-logger = logging.getLogger("drift_monitor")
+logger = logging.getLogger(__name__)
 
 
-def evaluate_drift_and_retrain() -> Dict[str, Any]:
+def evaluate_drift_and_retrain() -> dict[str, Any]:
     """
     Core business logic for MLOps drift evaluation and retraining trigger.
     Reusable across CLI batch executions (Cloud Run Jobs) and API endpoints.
@@ -21,10 +20,8 @@ def evaluate_drift_and_retrain() -> Dict[str, Any]:
 
     logger.info("Starting automated feature drift evaluation...")
     report = calculate_feature_drift()
-    
-    drift_detected = report.get("drift_detected", False)
-    
-    if drift_detected:
+
+    if report["drift_detected"]:
         logger.warning("🚨 Data drift detected! Launching automated retraining pipeline on Vertex AI...")
         job_name = submit_vertex_training_job()
         project_id = os.getenv("GCP_PROJECT", "anna-ml-pipeline")
@@ -49,13 +46,18 @@ def evaluate_drift_and_retrain() -> Dict[str, Any]:
 
 
 def main():
+    import argparse
+
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(name)s - %(message)s")
+    argparse.ArgumentParser(description="Evaluate feature drift and trigger Vertex AI retraining if needed.").parse_args()
+
     try:
         result = evaluate_drift_and_retrain()
         logger.info("Drift monitor completed: status=%s", result["status"])
         if result["status"] == "drift_detected":
             logger.info("Vertex AI Console URL: %s", result["console_url"])
-    except Exception as e:
-        logger.error("Drift monitoring batch job failed: %s", e)
+    except Exception:
+        logger.exception("Drift monitoring batch job failed")
         sys.exit(1)
 
 
