@@ -20,7 +20,6 @@ pandas-gbq>=0.20.0
 google-cloud-storage>=2.14.0
 gcsfs>=2023.12.0
 google-cloud-aiplatform>=1.38.0
-google-cloud-firestore>=2.14.0
 
 # Database & Feature Store (PostgreSQL + pgvector)
 psycopg2-binary>=2.9.9

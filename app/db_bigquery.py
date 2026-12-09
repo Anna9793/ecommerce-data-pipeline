@@ -1,6 +1,5 @@
 import os
 import logging
-from typing import Optional
 from datetime import datetime, timezone
 
 logger = logging.getLogger(__name__)
@@ -58,24 +57,3 @@ def insert_churn_prediction_bigquery(record: dict) -> None:
     if errors:
         logger.error("BigQuery churn insert errors: %s", errors)
         raise RuntimeError(f"Errors inserting churn rows to BigQuery: {errors}")
-
-
-def get_cloud_customer_features(customer_id: str) -> Optional[dict]:
-    """
-    Fetches online customer features from Google Cloud Firestore (Low-latency Online Feature Store).
-    Returns None if customer does not exist or lookup fails.
-    """
-    try:
-        from google.cloud import firestore
-        project_id = os.getenv("GCP_PROJECT", "anna-ml-pipeline")
-        db = firestore.Client(project=project_id)
-        doc_ref = db.collection("online_customer_features").document(str(customer_id))
-        doc = doc_ref.get()
-        if doc.exists:
-            logger.info("Successfully fetched features for customer %s from Firestore", customer_id)
-            return doc.to_dict()
-        logger.info("Customer %s not found in Firestore Online Feature Store", customer_id)
-    except Exception as e:
-        logger.error("Failed to fetch features from Firestore: %s", e)
-
-    return None

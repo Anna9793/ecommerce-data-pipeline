@@ -174,34 +174,44 @@ def insert_churn_prediction(record):
         logger.exception("Error inserting churn prediction")
         raise
 
-def get_online_features(customer_id: str) -> dict:
-    if os.getenv("USE_BIGQUERY", "false").lower() == "true":
-        from app.db_bigquery import get_cloud_customer_features
-        return get_cloud_customer_features(customer_id)
+def init_online_features_table():
+    """Initializes online_customer_features table in PostgreSQL/Neon."""
+    with get_db_cursor(commit=True) as cursor:
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS online_customer_features (
+                customer_id VARCHAR(50) PRIMARY KEY,
+                recency DOUBLE PRECISION,
+                frequency INT,
+                avg_order_value DOUBLE PRECISION,
+                spending_velocity DOUBLE PRECISION,
+                cancellation_rate DOUBLE PRECISION,
+                preferred_shopping_hour INT,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            );
+        """)
+    logger.info("online_customer_features schema successfully initialized.")
 
-    # Local Mode: Query Postgres online_customer_features table
-    try:
-        with get_db_cursor() as cursor:
-            cursor.execute("""
-                SELECT recency, frequency, avg_order_value, spending_velocity, cancellation_rate, preferred_shopping_hour
-                FROM online_customer_features
-                WHERE customer_id = %s
-            """, (str(customer_id),))
-            row = cursor.fetchone()
-            if row:
-                logger.info("Successfully fetched features for customer %s from PostgreSQL online features table", customer_id)
-                return {
-                    "customer_id": customer_id,
-                    "recency": row[0],
-                    "frequency": row[1],
-                    "avg_order_value": row[2],
-                    "spending_velocity": row[3],
-                    "cancellation_rate": row[4],
-                    "preferred_shopping_hour": row[5]
-                }
-    except Exception as e:
-        logger.error("Failed to query features from PostgreSQL: %s", e)
-                
+
+def get_online_features(customer_id: str) -> dict | None:
+    """Fetches online customer features from PostgreSQL/Neon online_customer_features table."""
+    with get_db_cursor() as cursor:
+        cursor.execute("""
+            SELECT recency, frequency, avg_order_value, spending_velocity, cancellation_rate, preferred_shopping_hour
+            FROM online_customer_features
+            WHERE customer_id = %s
+        """, (str(customer_id),))
+        row = cursor.fetchone()
+        if row:
+            logger.info("Fetched features for customer %s from PostgreSQL online feature store", customer_id)
+            return {
+                "customer_id": customer_id,
+                "recency": row[0],
+                "frequency": row[1],
+                "avg_order_value": row[2],
+                "spending_velocity": row[3],
+                "cancellation_rate": row[4],
+                "preferred_shopping_hour": row[5],
+            }
     return None
 
 def init_pgvector_table():

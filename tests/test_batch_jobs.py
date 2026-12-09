@@ -21,7 +21,7 @@ def test_sync_all_success(mock_sync_vectors, mock_sync_features):
 
 @patch("scripts.sync_all.sync_feature_store")
 def test_sync_all_feature_failure_fail_fast(mock_sync_features):
-    mock_sync_features.side_effect = RuntimeError("Firestore down")
+    mock_sync_features.side_effect = RuntimeError("PostgreSQL down")
     with pytest.raises(RuntimeError, match="Feature store synchronization failed"):
         sync_all()
 

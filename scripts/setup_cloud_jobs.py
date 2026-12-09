@@ -106,7 +106,7 @@ def provision_cloud_run_job(
     action = "update" if existing else "create"
     env_vars = f"USE_BIGQUERY=true,GCP_PROJECT={project_id},GOOGLE_CLOUD_PROJECT={project_id}"
     database_url = os.getenv("DATABASE_URL")
-    if job_name == "sync-vectors-job" and database_url:
+    if job_name in {"sync-features-job", "sync-vectors-job"} and database_url:
         env_vars = f"{env_vars},DATABASE_URL={database_url}"
 
     cmd = [

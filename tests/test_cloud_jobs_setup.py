@@ -175,3 +175,23 @@ def test_setup_all(mock_sched, mock_sub, mock_job, mock_topic):
     assert mock_job.call_count == 3
     assert mock_sub.call_count == 2
     assert mock_sched.call_count == 1
+
+
+@patch.dict("os.environ", {"DATABASE_URL": "postgresql://user:pass@neon.tech/db"})
+@patch("scripts.setup_cloud_jobs.run_cmd")
+@pytest.mark.parametrize("job_name,script,expect_db", [
+    ("sync-features-job", "scripts/sync_feature_store.py", True),
+    ("sync-vectors-job", "scripts/sync_product_vectors.py", True),
+    ("drift-monitor-job", "scripts/run_drift_monitor.py", False),
+])
+def test_provision_cloud_run_job_database_url_injection(mock_run_cmd, job_name, script, expect_db):
+    mock_run_cmd.side_effect = ["existing", "updated"]
+    ctx = {
+        "project_id": "test-project",
+        "location": "us-central1",
+        "image_tag": "gcr.io/test-project/img:latest",
+    }
+    provision_cloud_run_job(job_name, script, ctx)
+    update_args = mock_run_cmd.call_args[0][0]
+    env_arg = update_args[update_args.index("--set-env-vars") + 1]
+    assert ("DATABASE_URL=" in env_arg) is expect_db

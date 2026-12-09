@@ -49,7 +49,7 @@ async def lifespan(app: FastAPI):
     if db_pool:
         logger.info("PostgreSQL connection pool pre-warmed and ready.")
     else:
-        logger.warning("PostgreSQL connection pool unavailable; operating in BigQuery/Firestore or direct fallback mode.")
+        logger.warning("PostgreSQL connection pool unavailable; operating without PostgreSQL.")
     yield
     logger.info("Shutting down gracefully: closing PostgreSQL connection pools...")
     close_pool()
