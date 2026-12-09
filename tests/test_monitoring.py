@@ -56,3 +56,11 @@ def test_calculate_feature_drift_fail_fast_empty_bigquery_target(mock_bq_client,
 
     with pytest.raises(RuntimeError, match="Live target feature dataset is empty"):
         calculate_feature_drift(project_id="test-proj")
+
+
+def test_calculate_feature_drift_fail_fast_missing_column():
+    baseline = _sample_df()
+    broken_target = _sample_df().drop(columns=["cancellation_rate"])
+
+    with pytest.raises(ValueError, match="Feature schema mismatch"):
+        calculate_feature_drift(baseline_df=baseline, target_df=broken_target)

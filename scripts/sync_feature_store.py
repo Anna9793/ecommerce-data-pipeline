@@ -6,19 +6,11 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")
 
 import pandas as pd
 from dotenv import load_dotenv
+from config.loader import load_config
+from config.paths import EXPERIMENT_CONFIG_PATH
 
 logger = logging.getLogger(__name__)
 load_dotenv()
-
-REQUIRED_FEATURE_COLS = [
-    "customer_id",
-    "recency",
-    "frequency",
-    "avg_order_value",
-    "spending_velocity",
-    "cancellation_rate",
-    "preferred_shopping_hour",
-]
 
 
 def sync_to_postgres(df: pd.DataFrame) -> int:
@@ -77,7 +69,9 @@ def sync_feature_store() -> int:
     logger.info("Loading Gold customer features (use_bigquery=%s)...", use_bigquery)
     df = load_gold(use_bigquery=use_bigquery)
 
-    missing = set(REQUIRED_FEATURE_COLS) - set(df.columns)
+    config = load_config(EXPERIMENT_CONFIG_PATH)
+    required_cols = ["customer_id"] + list(dict.fromkeys(config.clustering.features + config.churn.features))
+    missing = set(required_cols) - set(df.columns)
     if missing:
         raise ValueError(f"Gold layer schema violation! Missing required feature columns: {missing}")
 

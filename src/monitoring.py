@@ -3,19 +3,19 @@ import logging
 import numpy as np
 import pandas as pd
 from scipy.stats import ks_2samp
+from config.loader import load_config
+from config.paths import EXPERIMENT_CONFIG_PATH
 
 logger = logging.getLogger(__name__)
 
-FEATURES_TO_CHECK = [
-    "recency",
-    "frequency",
-    "avg_order_value",
-    "spending_velocity",
-    "cancellation_rate",
-    "preferred_shopping_hour",
-]
 P_VALUE_THRESHOLD = 0.05
 KS_STATISTIC_THRESHOLD = 0.10
+
+
+def _get_monitored_features() -> list[str]:
+    """Returns the ordered union of model features defined in experiment.yaml."""
+    config = load_config(EXPERIMENT_CONFIG_PATH)
+    return list(dict.fromkeys(config.clustering.features + config.churn.features))
 
 
 def _load_baseline_and_target(project_id: str) -> tuple[pd.DataFrame, pd.DataFrame]:
@@ -61,14 +61,19 @@ def calculate_feature_drift(
     if target_df.empty:
         raise RuntimeError("Live target feature dataset is empty; cannot evaluate drift.")
 
+    features_to_check = _get_monitored_features()
+    missing_baseline = set(features_to_check) - set(baseline_df.columns)
+    missing_target = set(features_to_check) - set(target_df.columns)
+    if missing_baseline or missing_target:
+        raise ValueError(
+            f"Feature schema mismatch: missing in baseline={sorted(missing_baseline)}, "
+            f"missing in target={sorted(missing_target)}"
+        )
+
     results = {}
     drift_detected = False
 
-    for feature in FEATURES_TO_CHECK:
-        if feature not in baseline_df.columns or feature not in target_df.columns:
-            logger.warning("Feature %s missing from baseline or target. Skipping.", feature)
-            continue
-
+    for feature in features_to_check:
         baseline_vals = baseline_df[feature].dropna().values
         target_vals = target_df[feature].dropna().values
 
