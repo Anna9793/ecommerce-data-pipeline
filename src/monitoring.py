@@ -78,8 +78,10 @@ def calculate_feature_drift(
         target_vals = target_df[feature].dropna().values
 
         if len(baseline_vals) < 5 or len(target_vals) < 5:
-            logger.warning("Insufficient samples for feature %s. Skipping.", feature)
-            continue
+            raise RuntimeError(
+                f"Insufficient non-null samples for feature '{feature}' "
+                f"(baseline={len(baseline_vals)}, target={len(target_vals)})."
+            )
 
         stat, p_val = ks_2samp(baseline_vals, target_vals)
         has_drifted = bool(p_val < p_value_threshold and stat > ks_threshold)

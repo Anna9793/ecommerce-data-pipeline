@@ -64,3 +64,12 @@ def test_calculate_feature_drift_fail_fast_missing_column():
 
     with pytest.raises(ValueError, match="Feature schema mismatch"):
         calculate_feature_drift(baseline_df=baseline, target_df=broken_target)
+
+
+def test_calculate_feature_drift_fail_fast_insufficient_samples():
+    baseline = _sample_df(size=20)
+    corrupted_target = _sample_df(size=20)
+    corrupted_target["recency"] = np.nan
+
+    with pytest.raises(RuntimeError, match="Insufficient non-null samples for feature 'recency'"):
+        calculate_feature_drift(baseline_df=baseline, target_df=corrupted_target)
