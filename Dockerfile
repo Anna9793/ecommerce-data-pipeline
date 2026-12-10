@@ -13,7 +13,7 @@ COPY . .
 # Run unit tests inside the container during build in parallel
 FROM builder AS testrunner
 ENV USE_BIGQUERY=false
-RUN PYTHONPATH=. pytest -n auto && touch .test_passed
+RUN pytest -n auto && touch .test_passed
 
 # Final production runner
 FROM builder AS final
