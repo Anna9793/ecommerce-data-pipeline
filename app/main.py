@@ -315,9 +315,9 @@ def trigger_cloud_run_job_endpoint(job_name: str):
             credentials, _ = google.auth.default()
             authed_session = AuthorizedSession(credentials)
             url = f"https://{location}-run.googleapis.com/v2/projects/{project_id}/locations/{location}/jobs/{job_name}:run"
-            response = authed_session.post(url)
+            response = authed_session.post(url, timeout=15)
             if response.status_code not in (200, 202):
-                logging.error("Failed to trigger Cloud Run Job %s: %s %s", job_name, response.status_code, response.text)
+                logger.error("Failed to trigger Cloud Run Job %s: %s %s", job_name, response.status_code, response.text)
                 raise HTTPException(status_code=response.status_code, detail=f"Failed to trigger Cloud Run Job: {response.text}")
             return {
                 "status": "success",
@@ -327,7 +327,7 @@ def trigger_cloud_run_job_endpoint(job_name: str):
         except Exception as e:
             if isinstance(e, HTTPException):
                 raise
-            logging.error("Exception triggering Cloud Run Job %s: %s", job_name, e)
+            logger.error("Exception triggering Cloud Run Job %s: %s", job_name, e)
             raise HTTPException(status_code=500, detail=f"Failed to trigger Cloud Run Job: {e}")
     else:
         return {
