@@ -10,6 +10,7 @@ from config.paths import BRONZE_RETAIL, SILVER_RETAIL
 from src.bronze import run_bronze
 
 load_dotenv()
+logger = logging.getLogger(__name__)
 
 
 def standardize_column_names(df):
@@ -71,25 +72,45 @@ def clean_and_enrich_transactions(df):
     return df
 
 
+def load_silver(path=SILVER_RETAIL, use_bigquery: bool = False) -> pd.DataFrame:
+    """
+    Loads the curated Silver transactions dataset from BigQuery or local CSV.
+    """
+    if use_bigquery:
+        from google.cloud import bigquery
+
+        project_id = os.getenv("GCP_PROJECT", "anna-ml-pipeline")
+        logger.info("Silver Layer [Cloud]: Loading curated transactions from BigQuery view: %s.retail_data.clean_transactions", project_id)
+        client = bigquery.Client(project=project_id)
+        df = client.query(f"SELECT * FROM `{project_id}.retail_data.clean_transactions`").to_dataframe()
+        df["invoice_date"] = pd.to_datetime(df["invoice_date"], utc=True).dt.tz_localize(None)
+        return df
+
+    logger.info("Silver Layer [Local]: Loading curated transactions from %s", path)
+    if not path.exists():
+        return run_silver()
+    return pd.read_csv(path, parse_dates=["invoice_date"])
+
+
 def run_silver():
     """
     Executes the Silver pipeline locally:
     Reads Bronze CSV -> Cleans & Enriches in memory -> Persists Silver CSV.
     """
-    logging.info("Starting Silver Layer processing...")
+    logger.info("Starting Silver Layer processing...")
     if not BRONZE_RETAIL.exists():
         run_bronze()
 
     raw_df = pd.read_csv(BRONZE_RETAIL)
-    logging.info("Bronze rows received: %d", len(raw_df))
+    logger.info("Bronze rows received: %d", len(raw_df))
     silver_df = clean_and_enrich_transactions(raw_df)
-    logging.info("Silver curated rows produced: %d", len(silver_df))
+    logger.info("Silver curated rows produced: %d", len(silver_df))
 
     silver_df.to_csv(SILVER_RETAIL, index=False)
-    logging.info("Silver Layer: Saved curated transactions to %s", SILVER_RETAIL)
+    logger.info("Silver Layer: Saved curated transactions to %s", SILVER_RETAIL)
     return silver_df
 
 
 if __name__ == "__main__":
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s")
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(name)s - %(message)s")
     run_silver()

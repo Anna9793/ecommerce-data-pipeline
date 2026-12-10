@@ -4,9 +4,9 @@ from pathlib import Path
 from typing import Optional, Dict, Any
 import pandas as pd
 
-from config.paths import SILVER_RETAIL, CHURN_MODEL_PKL, CHURN_PREDICTIONS
+from config.paths import CHURN_MODEL_PKL, CHURN_PREDICTIONS
 from config.schema import ChurnConfig
-from src.silver import run_silver
+from src.silver import load_silver
 from src.gold import compute_gold_features
 from src.churn_models import train_and_evaluate_churn_models
 from src.utils.tracker import VertexExperimentTracker
@@ -25,19 +25,8 @@ def prepare_churn_data(
     using temporal cutoff splitting to prevent data leakage.
     """
     if df is None:
-        if os.getenv("USE_BIGQUERY", "false").lower() == "true":
-            from google.cloud import bigquery
-
-            project_id = os.getenv("GCP_PROJECT", "anna-ml-pipeline")
-            logger.info("Loading curated transactions from BigQuery Silver Layer (%s.retail_data.clean_transactions)", project_id)
-            client = bigquery.Client(project=project_id)
-            df = client.query(f"SELECT * FROM `{project_id}.retail_data.clean_transactions`").to_dataframe()
-            df["invoice_date"] = pd.to_datetime(df["invoice_date"], utc=True).dt.tz_localize(None)
-        else:
-            logger.info("Loading curated transactions from Silver Layer (%s)", SILVER_RETAIL)
-            if not SILVER_RETAIL.exists():
-                run_silver()
-            df = pd.read_csv(SILVER_RETAIL, parse_dates=["invoice_date"])
+        use_bq = os.getenv("USE_BIGQUERY", "false").lower() == "true"
+        df = load_silver(use_bigquery=use_bq)
     else:
         logger.info("Using provided DataFrame for training")
         if "invoice_date" in df.columns:
