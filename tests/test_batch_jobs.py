@@ -204,3 +204,47 @@ def test_run_retrain_runs_both_pipelines_and_reloads_api(mock_clustering, mock_c
     assert mock_churn.call_count == 1
     mock_post.assert_called_once_with("https://api.example.com/reload-models", timeout=30)
     assert mock_post.return_value.raise_for_status.called
+
+
+@patch("google.cloud.bigquery.Client")
+def test_prepare_churn_data_loads_bigquery_clean_transactions_in_cloud_mode(mock_bq_client, monkeypatch):
+    import pandas as pd
+    from src.pipelines.churn_pipeline import prepare_churn_data
+
+    monkeypatch.setenv("USE_BIGQUERY", "true")
+    monkeypatch.setenv("GCP_PROJECT", "test-proj")
+
+    mock_df = pd.DataFrame([
+        {
+            "invoice_no": "1001",
+            "customer_id": "C1",
+            "invoice_date": pd.Timestamp("2011-06-01 10:00:00", tz="UTC"),
+            "quantity": 2,
+            "order_value": 20.0,
+            "invoice_hour": 10,
+        },
+        {
+            "invoice_no": "1002",
+            "customer_id": "C1",
+            "invoice_date": pd.Timestamp("2011-11-15 11:00:00", tz="UTC"),
+            "quantity": 1,
+            "order_value": 15.0,
+            "invoice_hour": 11,
+        },
+        {
+            "invoice_no": "1003",
+            "customer_id": "C2",
+            "invoice_date": pd.Timestamp("2011-05-01 14:00:00", tz="UTC"),
+            "quantity": 3,
+            "order_value": 30.0,
+            "invoice_hour": 14,
+        },
+    ])
+    mock_client = mock_bq_client.return_value
+    mock_client.query.return_value.to_dataframe.return_value = mock_df
+
+    X, y, training_df = prepare_churn_data(cutoff_days=90, feature_cols=["recency", "frequency", "avg_order_value"])
+
+    assert len(X) == 2
+    assert list(y) == [0, 1]
+    assert "test-proj.retail_data.clean_transactions" in mock_client.query.call_args[0][0]

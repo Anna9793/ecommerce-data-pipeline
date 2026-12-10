@@ -14,19 +14,22 @@ from src.gold import load_gold
 from src.clustering import run_clustering
 from src.utils.tracker import VertexExperimentTracker
 
+logger = logging.getLogger(__name__)
+
 
 def run_clustering_pipeline(
     config: ClusteringConfig,
     df: Optional[pd.DataFrame] = None
 ) -> Dict[str, Any]:
     """Executes the end-to-end Medallion customer segmentation training and batch scoring pipeline."""
-    logging.info("Starting Medallion clustering training pipeline")
+    logger.info("Starting Medallion clustering training pipeline")
 
     tracker = VertexExperimentTracker(experiment_name=config.experiment_name)
 
-    # 1. Load customer feature store (falls back to generation if missing)
+    # 1. Load customer feature store
     if df is None:
-        df = load_gold(use_bigquery=False)
+        use_bq = os.getenv("USE_BIGQUERY", "false").lower() == "true"
+        df = load_gold(use_bigquery=use_bq)
 
     # 2. Train / Test Split (for unbiased hyperparameter selection)
     train_df, test_df = train_test_split(
@@ -38,7 +41,7 @@ def run_clustering_pipeline(
 
     # 3. Model Training, Evaluation, and Vertex AI Tracking
     with tracker.start_run(run_name="customer_segmentation_kmeans"):
-        logging.info("Executing clustering training run in Vertex AI Experiments")
+        logger.info("Executing clustering training run in Vertex AI Experiments")
 
         model, best_k, metrics, profile, figures = run_clustering(
             train_df=train_df,
@@ -77,7 +80,7 @@ def run_clustering_pipeline(
     scored_customers["segment"] = scored_customers["cluster"].map(profile["segment"])
     save_clustering_outputs(profile, scored_df=scored_customers)
 
-    logging.info("Clustering pipeline completed successfully")
+    logger.info("Clustering pipeline completed successfully")
     return {
         "status": "registered",
         "model_name": "customer_segmentation_model",
@@ -88,17 +91,17 @@ def run_clustering_pipeline(
 
 def save_clustering_outputs(profile: pd.DataFrame, scored_df: Optional[pd.DataFrame] = None):
     """Persists cluster profile and scored customers to local CSV and BigQuery."""
-    logging.info("Saving cluster profile to %s", CLUSTER_PROFILE)
+    logger.info("Saving cluster profile to %s", CLUSTER_PROFILE)
     profile.to_csv(CLUSTER_PROFILE)
 
     if scored_df is not None:
-        logging.info("Saving batch customer segmentation to %s", CUSTOMER_CLUSTERS)
+        logger.info("Saving batch customer segmentation to %s", CUSTOMER_CLUSTERS)
         scored_df.to_csv(CUSTOMER_CLUSTERS, index=False)
 
         if os.getenv("USE_BIGQUERY", "false").lower() == "true":
             project_id = os.getenv("GCP_PROJECT", "anna-ml-pipeline")
             destination_table = "retail_data.customer_segments"
-            logging.info("Exporting %d scored customers to BigQuery: %s", len(scored_df), destination_table)
+            logger.info("Exporting %d scored customers to BigQuery: %s", len(scored_df), destination_table)
             try:
                 import pandas_gbq
                 bq_df = scored_df.copy()
@@ -110,7 +113,7 @@ def save_clustering_outputs(profile: pd.DataFrame, scored_df: Optional[pd.DataFr
                     project_id=project_id,
                     if_exists="replace"
                 )
-                logging.info("Successfully exported batch customer segments to BigQuery table %s", destination_table)
+                logger.info("Successfully exported batch customer segments to BigQuery table %s", destination_table)
             except Exception as e:
-                logging.error("Failed to export customer segments to BigQuery: %s", e)
+                logger.error("Failed to export customer segments to BigQuery: %s", e)
                 raise

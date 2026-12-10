@@ -12,6 +12,8 @@ from src.churn_models import train_and_evaluate_churn_models
 from src.utils.tracker import VertexExperimentTracker
 from sklearn.model_selection import train_test_split
 
+logger = logging.getLogger(__name__)
+
 
 def prepare_churn_data(
     cutoff_days: int,
@@ -23,22 +25,31 @@ def prepare_churn_data(
     using temporal cutoff splitting to prevent data leakage.
     """
     if df is None:
-        logging.info("Loading curated transactions from Silver Layer (%s)", SILVER_RETAIL)
-        if not SILVER_RETAIL.exists():
-            run_silver()
-        df = pd.read_csv(SILVER_RETAIL, parse_dates=["invoice_date"])
+        if os.getenv("USE_BIGQUERY", "false").lower() == "true":
+            from google.cloud import bigquery
+
+            project_id = os.getenv("GCP_PROJECT", "anna-ml-pipeline")
+            logger.info("Loading curated transactions from BigQuery Silver Layer (%s.retail_data.clean_transactions)", project_id)
+            client = bigquery.Client(project=project_id)
+            df = client.query(f"SELECT * FROM `{project_id}.retail_data.clean_transactions`").to_dataframe()
+            df["invoice_date"] = pd.to_datetime(df["invoice_date"], utc=True).dt.tz_localize(None)
+        else:
+            logger.info("Loading curated transactions from Silver Layer (%s)", SILVER_RETAIL)
+            if not SILVER_RETAIL.exists():
+                run_silver()
+            df = pd.read_csv(SILVER_RETAIL, parse_dates=["invoice_date"])
     else:
-        logging.info("Using provided DataFrame for training")
+        logger.info("Using provided DataFrame for training")
         if "invoice_date" in df.columns:
             df["invoice_date"] = pd.to_datetime(df["invoice_date"])
 
     max_date = df["invoice_date"].max()
     cutoff_date = max_date - pd.Timedelta(days=cutoff_days)
-    logging.info("Cutoff date for churn split: %s", cutoff_date)
+    logger.info("Cutoff date for churn split: %s", cutoff_date)
 
     feature_df = df[df["invoice_date"] < cutoff_date]
     future_df = df[df["invoice_date"] >= cutoff_date]
-    logging.info("Historical feature rows: %d | Future target rows: %d", len(feature_df), len(future_df))
+    logger.info("Historical feature rows: %d | Future target rows: %d", len(feature_df), len(future_df))
 
     # 1. Feature engineering on historical window (past)
     training_df = compute_gold_features(feature_df)
@@ -58,7 +69,7 @@ def run_churn_pipeline(
     df: Optional[pd.DataFrame] = None
 ) -> Dict[str, Any]:
     """Executes the end-to-end customer churn training, benchmarking, and batch prediction pipeline."""
-    logging.info("Starting Customer Churn training pipeline")
+    logger.info("Starting Customer Churn training pipeline")
 
     tracker = VertexExperimentTracker(experiment_name=config.experiment_name)
 
@@ -125,7 +136,7 @@ def run_churn_pipeline(
     scored_churn["churn_prediction"] = (scored_churn["churn_probability"] >= best_threshold).astype(int)
     save_churn_outputs(scored_churn)
 
-    logging.info(
+    logger.info(
         "Customer churn pipeline completed successfully (winner: %s, F1=%.4f, threshold=%.4f)",
         best_model_name, best_f1, best_threshold
     )
@@ -139,13 +150,13 @@ def run_churn_pipeline(
 
 def save_churn_outputs(scored_df: pd.DataFrame):
     """Persists batch customer churn predictions to local CSV and BigQuery."""
-    logging.info("Saving batch customer churn predictions to %s", CHURN_PREDICTIONS)
+    logger.info("Saving batch customer churn predictions to %s", CHURN_PREDICTIONS)
     scored_df.to_csv(CHURN_PREDICTIONS, index=False)
 
     if os.getenv("USE_BIGQUERY", "false").lower() == "true":
         project_id = os.getenv("GCP_PROJECT", "anna-ml-pipeline")
         destination_table = "retail_data.customer_churn_predictions"
-        logging.info("Exporting %d churn-scored customers to BigQuery: %s", len(scored_df), destination_table)
+        logger.info("Exporting %d churn-scored customers to BigQuery: %s", len(scored_df), destination_table)
         try:
             import pandas_gbq
             bq_df = scored_df.copy()
@@ -157,7 +168,7 @@ def save_churn_outputs(scored_df: pd.DataFrame):
                 project_id=project_id,
                 if_exists="replace"
             )
-            logging.info("Successfully exported churn predictions to BigQuery table %s", destination_table)
+            logger.info("Successfully exported churn predictions to BigQuery table %s", destination_table)
         except Exception as e:
-            logging.error("Failed to export customer churn predictions to BigQuery: %s", e)
+            logger.error("Failed to export customer churn predictions to BigQuery: %s", e)
             raise
