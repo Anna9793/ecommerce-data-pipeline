@@ -71,6 +71,7 @@ jobs:
       - name: Deploy Batch Cloud Run Jobs, Subscriptions & Schedulers
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          GCP_PROJECT_NUMBER: "557448715890"
         run: |
           python scripts/setup_cloud_jobs.py
 

@@ -183,3 +183,11 @@ def test_provision_cloud_run_job_database_url_injection(mock_run_cmd, job_name, 
     update_args = mock_run_cmd.call_args[0][0]
     env_arg = update_args[update_args.index("--set-env-vars") + 1]
     assert ("DATABASE_URL=" in env_arg) is expect_db
+
+
+@patch.dict("os.environ", {"GCP_PROJECT": "test-project", "GCP_PROJECT_NUMBER": "557448715890"})
+@patch("scripts.setup_cloud_jobs.run_cmd")
+def test_get_gcp_context_uses_env_project_number(mock_run_cmd):
+    ctx = get_gcp_context()
+    assert ctx["service_account"] == "557448715890-compute@developer.gserviceaccount.com"
+    assert not mock_run_cmd.called

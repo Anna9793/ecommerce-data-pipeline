@@ -55,10 +55,12 @@ def get_gcp_context() -> dict[str, str]:
         f"{location}-docker.pkg.dev/{project_id}/ecommerce-ml-pipeline/pipeline-image:latest",
     )
 
-    project_number = run_cmd(
-        ["gcloud", "projects", "describe", project_id, "--format", "value(projectNumber)"],
-        check_exists=True,
-    )
+    project_number = os.getenv("GCP_PROJECT_NUMBER")
+    if not project_number:
+        project_number = run_cmd(
+            ["gcloud", "projects", "describe", project_id, "--format", "value(projectNumber)"],
+            check_exists=True,
+        )
     if not project_number or not project_number.isdigit():
         raise RuntimeError(f"Could not determine numeric GCP project number for '{project_id}'.")
 
