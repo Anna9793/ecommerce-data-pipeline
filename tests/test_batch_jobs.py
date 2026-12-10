@@ -185,7 +185,22 @@ def test_submit_vertex_training_job_submits_custom_job(mock_get_url, mock_aiplat
     assert job_name == "projects/test/locations/us-central1/customJobs/churn-123"
     job_kwargs = mock_aiplatform.CustomJob.call_args[1]
     container_spec = job_kwargs["worker_pool_specs"][0]["container_spec"]
-    assert container_spec["command"] == ["python", "scripts/run_churn.py"]
+    assert container_spec["command"] == ["python", "scripts/run_retrain.py", "--target", "all"]
     assert container_spec["image_uri"].endswith("pipeline-image:latest")
     assert {"name": "API_SERVICE_URL", "value": "https://api-service-xyz.a.run.app"} in container_spec["env"]
     assert mock_job.submit.called
+
+
+@patch("requests.post")
+@patch("src.pipelines.churn_pipeline.run_churn_pipeline")
+@patch("src.pipelines.clustering_pipeline.run_clustering_pipeline")
+def test_run_retrain_runs_both_pipelines_and_reloads_api(mock_clustering, mock_churn, mock_post, monkeypatch):
+    from scripts.run_retrain import run_retrain
+
+    monkeypatch.setenv("API_SERVICE_URL", "https://api.example.com/")
+    run_retrain("all")
+
+    assert mock_clustering.call_count == 1
+    assert mock_churn.call_count == 1
+    mock_post.assert_called_once_with("https://api.example.com/reload-models", timeout=30)
+    assert mock_post.return_value.raise_for_status.called
