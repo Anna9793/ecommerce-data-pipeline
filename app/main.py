@@ -298,7 +298,9 @@ def trigger_cloud_run_job_endpoint(job_name: str):
     Triggers execution of a Google Cloud Run Job asynchronously.
     Can be invoked manually, via Webhook, or by a Pub/Sub Push Subscription.
     """
-    valid_jobs = ["sync-features-job", "sync-vectors-job", "drift-monitor-job"]
+    from scripts.setup_cloud_jobs import CLOUD_RUN_JOBS
+
+    valid_jobs = [name for name, _ in CLOUD_RUN_JOBS]
     if job_name not in valid_jobs:
         raise HTTPException(status_code=400, detail=f"Invalid job name '{job_name}'. Must be one of {valid_jobs}")
 
