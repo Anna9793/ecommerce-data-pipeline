@@ -20,7 +20,7 @@ def load_clustering_segment_distribution() -> pd.DataFrame:
 
 
 @st.cache_data(ttl=60)
-def load_latest_clustering_predictions(limit: int = 10) -> pd.DataFrame:
+def load_latest_clustering_predictions(limit: int = 5) -> pd.DataFrame:
     return get_latest_clustering_predictions(limit=limit)
 
 
@@ -30,7 +30,7 @@ def load_churn_population_summary(threshold: float = 0.5) -> dict:
 
 
 @st.cache_data(ttl=60)
-def load_latest_churn_predictions(limit: int = 10) -> pd.DataFrame:
+def load_latest_churn_predictions(limit: int = 5) -> pd.DataFrame:
     return get_latest_churn_predictions(limit=limit)
 
 
@@ -94,62 +94,30 @@ with tab1:
         st.subheader("📋 Latest API Predictions Logs")
         latest_df = load_latest_clustering_predictions()
         if not latest_df.empty:
-            selected_segment = st.selectbox(
-                "Filter by segment",
-                ["All"] + sorted(latest_df["label"].dropna().unique())
-            )
-            filtered_df = latest_df
-            if selected_segment != "All":
-                filtered_df = latest_df[latest_df["label"] == selected_segment]
-
-            st.dataframe(
-                filtered_df[[
-                    "recency",
-                    "frequency",
-                    "avg_order_value",
-                    "cluster",
-                    "label",
-                    "created_at"
-                ]],
-                use_container_width=True
-            )
+            seg_cols = [
+                c for c in ["customer_id", "recency", "frequency", "avg_order_value", "cluster", "label", "created_at"]
+                if c in latest_df.columns
+            ]
+            st.dataframe(latest_df[seg_cols], use_container_width=True)
         else:
             st.info("No predictions found in the database.")
 
     with col_right:
-        st.subheader("🎯 Prediction Playground")
+        st.subheader("🎯 Customer Segment Lookup")
         with st.container(border=True):
-            seg_mode = st.radio(
-                "Input Mode",
-                ["Lookup by Customer ID (Neon)", "Manual Features"],
-                horizontal=True,
-                key="seg_input_mode",
-            )
-            seg_payload = None
-            if seg_mode == "Lookup by Customer ID (Neon)":
-                seg_customer_id = st.text_input("Customer ID", value="17850", key="seg_customer_id")
-            else:
-                recency = st.number_input("Recency (days)", min_value=0.0, value=30.0, key="seg_recency")
-                frequency = st.number_input("Frequency (purchases)", min_value=1.0, value=5.0, key="seg_frequency")
-                avg_order_value = st.number_input("Average Order Value (£)", min_value=0.0, value=100.0, key="seg_aov")
+            seg_customer_id = st.text_input("Customer ID", value="17850", key="seg_customer_id")
 
             if st.button("Predict Segment", use_container_width=True):
-                if seg_mode == "Lookup by Customer ID (Neon)":
-                    clean_id = seg_customer_id.strip()
-                    if not clean_id:
-                        st.warning("Please enter a valid Customer ID.")
-                    else:
-                        seg_payload = {"customer_id": clean_id}
+                clean_id = seg_customer_id.strip()
+                if not clean_id:
+                    st.warning("Please enter a valid Customer ID.")
                 else:
-                    seg_payload = {
-                        "recency": recency,
-                        "frequency": frequency,
-                        "avg_order_value": avg_order_value,
-                    }
-
-                if seg_payload is not None:
                     try:
-                        response = requests.post(f"{API_URL}/predict/clustering", json=seg_payload, timeout=30)
+                        response = requests.post(
+                            f"{API_URL}/predict/clustering",
+                            json={"customer_id": clean_id},
+                            timeout=30,
+                        )
                         if response.status_code == 200:
                             st.session_state["last_clustering_prediction"] = response.json()
                             st.cache_data.clear()
@@ -216,8 +184,9 @@ with tab2:
         st.subheader("📋 Latest API Predictions Logs")
         latest_churn_df = load_latest_churn_predictions()
         if not latest_churn_df.empty:
-            st.dataframe(
-                latest_churn_df[[
+            churn_cols = [
+                c for c in [
+                    "customer_id",
                     "recency",
                     "frequency",
                     "avg_order_value",
@@ -226,54 +195,30 @@ with tab2:
                     "preferred_shopping_hour",
                     "churn_probability",
                     "is_churn",
-                    "created_at"
-                ]],
-                use_container_width=True
-            )
+                    "created_at",
+                ]
+                if c in latest_churn_df.columns
+            ]
+            st.dataframe(latest_churn_df[churn_cols], use_container_width=True)
         else:
             st.info("No churn predictions found in the database.")
 
     with col_churn_right:
-        st.subheader("🔮 Churn Risk Playground")
+        st.subheader("🔮 Customer Churn Lookup")
         with st.container(border=True):
-            churn_mode = st.radio(
-                "Input Mode",
-                ["Lookup by Customer ID (Neon)", "Manual Features"],
-                horizontal=True,
-                key="churn_input_mode",
-            )
-            churn_payload = None
-            if churn_mode == "Lookup by Customer ID (Neon)":
-                churn_customer_id = st.text_input("Customer ID", value="17850", key="churn_customer_id")
-            else:
-                churn_recency = st.number_input("Recency (days since last purchase)", min_value=0.0, value=90.0, key="churn_rec")
-                churn_frequency = st.number_input("Frequency (total purchases)", min_value=1.0, value=2.0, key="churn_freq")
-                churn_aov = st.number_input("Average Order Value (£)", min_value=0.0, value=45.0, key="churn_val")
-                churn_velocity = st.number_input("Spending Velocity (Ratio 30d/90d)", min_value=0.0, value=1.0, key="churn_vel")
-                churn_canc = st.number_input("Cancellation Rate (0.0 to 1.0)", min_value=0.0, max_value=1.0, value=0.0, step=0.01, key="churn_canc")
-                churn_hour = st.number_input("Preferred Shopping Hour (0-23)", min_value=0, max_value=23, value=12, key="churn_hour")
+            churn_customer_id = st.text_input("Customer ID", value="17850", key="churn_customer_id")
 
             if st.button("Predict Churn Risk", use_container_width=True):
-                if churn_mode == "Lookup by Customer ID (Neon)":
-                    clean_id = churn_customer_id.strip()
-                    if not clean_id:
-                        st.warning("Please enter a valid Customer ID.")
-                    else:
-                        churn_payload = {"customer_id": clean_id}
+                clean_id = churn_customer_id.strip()
+                if not clean_id:
+                    st.warning("Please enter a valid Customer ID.")
                 else:
-                    churn_payload = {
-                        "recency": churn_recency,
-                        "frequency": churn_frequency,
-                        "avg_order_value": churn_aov,
-                        "spending_velocity": churn_velocity,
-                        "cancellation_rate": churn_canc,
-                        "preferred_shopping_hour": int(churn_hour),
-                    }
-
-                if churn_payload is not None:
-                    churn_payload["threshold"] = churn_threshold
                     try:
-                        response = requests.post(f"{API_URL}/predict/churn", json=churn_payload, timeout=30)
+                        response = requests.post(
+                            f"{API_URL}/predict/churn",
+                            json={"customer_id": clean_id, "threshold": churn_threshold},
+                            timeout=30,
+                        )
                         if response.status_code == 200:
                             st.session_state["last_churn_prediction"] = response.json()
                             st.cache_data.clear()
