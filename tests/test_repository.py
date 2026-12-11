@@ -4,6 +4,7 @@ os.environ["USE_BIGQUERY"] = "false"
 
 from unittest.mock import patch, MagicMock
 import pandas as pd
+import pytest
 
 from app.repository import (
     get_churn_population_summary,
@@ -18,14 +19,20 @@ def test_get_churn_population_summary_returns_dict(mock_get_cursor):
     mock_cursor.fetchone.return_value = (10, 3, 0.35)
     mock_get_cursor.return_value.__enter__.return_value = mock_cursor
 
-    summary = get_churn_population_summary()
+    summary = get_churn_population_summary(threshold=0.6)
 
+    assert mock_cursor.execute.call_args[0][1] == (0.6,)
     assert summary == {
         "total_customers": 10,
         "high_risk_customers": 3,
         "low_risk_customers": 7,
         "avg_churn_probability": 0.35,
     }
+
+
+def test_get_churn_population_summary_rejects_invalid_threshold():
+    with pytest.raises(ValueError, match="between 0.0 and 1.0"):
+        get_churn_population_summary(threshold=1.5)
 
 
 @patch("app.repository.get_connection")

@@ -21,6 +21,13 @@ def _validate_limit(limit: int) -> int:
     return parsed
 
 
+def _validate_threshold(threshold: float) -> float:
+    parsed = float(threshold)
+    if not 0.0 <= parsed <= 1.0:
+        raise ValueError("threshold must be between 0.0 and 1.0")
+    return parsed
+
+
 def query_bigquery(query_str: str) -> pd.DataFrame:
     client = get_bigquery_client()
     query_job = client.query(query_str)
@@ -81,12 +88,13 @@ def get_clustering_segment_distribution() -> pd.DataFrame:
         release_connection(conn)
 
 
-def get_churn_population_summary() -> dict[str, Any]:
+def get_churn_population_summary(threshold: float = 0.5) -> dict[str, Any]:
+    safe_threshold = _validate_threshold(threshold)
     if _use_bigquery():
-        query = """
+        query = f"""
         SELECT
             COUNT(*) AS total_customers,
-            COUNTIF(churn_prediction = 1) AS high_risk_customers,
+            COUNTIF(churn_probability >= {safe_threshold}) AS high_risk_customers,
             COALESCE(AVG(churn_probability), 0.0) AS avg_churn_probability
         FROM `retail_data.customer_churn_predictions`;
         """
@@ -99,7 +107,8 @@ def get_churn_population_summary() -> dict[str, Any]:
     else:
         with get_db_cursor() as cursor:
             cursor.execute(
-                "SELECT COUNT(*), COALESCE(SUM(CASE WHEN is_churn = 1 THEN 1 ELSE 0 END), 0), COALESCE(AVG(churn_probability), 0.0) FROM churn_predictions;"
+                "SELECT COUNT(*), COALESCE(SUM(CASE WHEN churn_probability >= %s THEN 1 ELSE 0 END), 0), COALESCE(AVG(churn_probability), 0.0) FROM churn_predictions;",
+                (safe_threshold,),
             )
             total, high_risk, avg_prob = cursor.fetchone()
 

@@ -25,8 +25,8 @@ def load_latest_clustering_predictions(limit: int = 10) -> pd.DataFrame:
 
 
 @st.cache_data(ttl=60)
-def load_churn_population_summary() -> dict:
-    return get_churn_population_summary()
+def load_churn_population_summary(threshold: float = 0.5) -> dict:
+    return get_churn_population_summary(threshold=threshold)
 
 
 @st.cache_data(ttl=60)
@@ -187,7 +187,16 @@ with tab1:
 
 # TAB 2: CHURN PREDICTION
 with tab2:
-    churn_summary = load_churn_population_summary()
+    churn_threshold = st.slider(
+        "Decision Threshold (Churn Risk Cutoff)",
+        min_value=0.10,
+        max_value=0.90,
+        value=0.50,
+        step=0.05,
+        help="Customers with churn probability >= threshold are classified as High Risk (applies to both portfolio KPIs and individual API predictions).",
+        key="churn_threshold",
+    )
+    churn_summary = load_churn_population_summary(churn_threshold)
     total_customers = churn_summary["total_customers"]
     high_risk = churn_summary["high_risk_customers"]
     low_risk = churn_summary["low_risk_customers"]
@@ -199,7 +208,7 @@ with tab2:
     with cc1:
         st.metric(label="Scored Customers", value=total_customers)
     with cc2:
-        st.metric(label="High-Risk Customers", value=f"{high_risk} ({risk_share:.1f}%)")
+        st.metric(label=f"High-Risk Customers (≥ {churn_threshold:.2f})", value=f"{high_risk} ({risk_share:.1f}%)")
     with cc3:
         st.metric(label="Average Churn Risk", value=f"{avg_churn_prob * 100:.1f}%")
 
@@ -267,6 +276,7 @@ with tab2:
                     }
 
                 if churn_payload is not None:
+                    churn_payload["threshold"] = churn_threshold
                     try:
                         response = requests.post(f"{API_URL}/predict/churn", json=churn_payload, timeout=30)
                         if response.status_code == 200:
@@ -288,6 +298,7 @@ with tab2:
                     st.error(f"⚠️ **High Churn Risk!** Risk: {risk_pct}%")
                 else:
                     st.success(f"✅ **Low Churn Risk** Risk: {risk_pct}%")
+                st.caption(f"Threshold applied: {churn_res['threshold_applied']:.2f}")
 
     st.divider()
 
