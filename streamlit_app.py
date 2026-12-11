@@ -7,23 +7,11 @@ import plotly.express as px
 API_URL = os.getenv("API_URL", "http://127.0.0.1:8000")
 
 from app.repository import (
-    get_total_clustering_predictions,
-    get_latest_clustering_predictions,
     get_clustering_segment_distribution,
-    get_total_churn_predictions,
-    get_average_churn_probability,
+    get_latest_clustering_predictions,
+    get_churn_population_summary,
     get_latest_churn_predictions,
 )
-
-
-@st.cache_data(ttl=60)
-def load_total_clustering_predictions() -> int:
-    return get_total_clustering_predictions()
-
-
-@st.cache_data(ttl=60)
-def load_latest_clustering_predictions(limit: int = 10) -> pd.DataFrame:
-    return get_latest_clustering_predictions(limit=limit)
 
 
 @st.cache_data(ttl=60)
@@ -32,13 +20,13 @@ def load_clustering_segment_distribution() -> pd.DataFrame:
 
 
 @st.cache_data(ttl=60)
-def load_total_churn_predictions() -> int:
-    return get_total_churn_predictions()
+def load_latest_clustering_predictions(limit: int = 10) -> pd.DataFrame:
+    return get_latest_clustering_predictions(limit=limit)
 
 
 @st.cache_data(ttl=60)
-def load_average_churn_probability() -> float:
-    return get_average_churn_probability()
+def load_churn_population_summary() -> dict:
+    return get_churn_population_summary()
 
 
 @st.cache_data(ttl=60)
@@ -88,18 +76,22 @@ tab1, tab2, tab3, tab4 = st.tabs([
 
 # TAB 1: CUSTOMER SEGMENTATION
 with tab1:
-    count = load_total_clustering_predictions()
     segment_df = load_clustering_segment_distribution()
+    total_segmented = int(segment_df["count"].sum()) if not segment_df.empty else 0
 
-    st.subheader("System Overview")
-    st.metric(label="Total Segment Predictions", value=count)
+    st.subheader("Customer Portfolio Overview")
+    col1, col2 = st.columns(2)
+    with col1:
+        st.metric(label="Total Segmented Customers", value=total_segmented)
+    with col2:
+        st.metric(label="Active Segments", value=len(segment_df))
 
     st.divider()
 
     col_left, col_right = st.columns([2, 1])
 
     with col_left:
-        st.subheader("📋 Latest Predictions Logs")
+        st.subheader("📋 Latest API Predictions Logs")
         col_lim, col_seg = st.columns([1, 2])
         with col_lim:
             seg_limit = st.selectbox("Rows to display", [10, 25, 50, 100], index=0, key="seg_log_limit")
@@ -195,22 +187,28 @@ with tab1:
 
 # TAB 2: CHURN PREDICTION
 with tab2:
-    churn_count = load_total_churn_predictions()
-    avg_churn_prob = load_average_churn_probability()
+    churn_summary = load_churn_population_summary()
+    total_customers = churn_summary["total_customers"]
+    high_risk = churn_summary["high_risk_customers"]
+    low_risk = churn_summary["low_risk_customers"]
+    avg_churn_prob = churn_summary["avg_churn_probability"]
+    risk_share = (high_risk / total_customers * 100.0) if total_customers > 0 else 0.0
 
-    st.subheader("Churn Model Overview")
-    cc1, cc2 = st.columns(2)
+    st.subheader("Customer Churn Overview")
+    cc1, cc2, cc3 = st.columns(3)
     with cc1:
-        st.metric(label="Total Churn Predictions", value=churn_count)
+        st.metric(label="Scored Customers", value=total_customers)
     with cc2:
-        st.metric(label="Average Churn Risk", value=f"{round(avg_churn_prob * 100, 2)}%")
+        st.metric(label="High-Risk Customers", value=f"{high_risk} ({risk_share:.1f}%)")
+    with cc3:
+        st.metric(label="Average Churn Risk", value=f"{avg_churn_prob * 100:.1f}%")
 
     st.divider()
 
     col_churn_left, col_churn_right = st.columns([2, 1])
 
     with col_churn_left:
-        st.subheader("📋 Latest Churn Predictions Logs")
+        st.subheader("📋 Latest API Predictions Logs")
         churn_limit = st.selectbox("Rows to display", [10, 25, 50, 100], index=0, key="churn_log_limit")
         latest_churn_df = load_latest_churn_predictions(churn_limit)
         if not latest_churn_df.empty:
@@ -290,6 +288,31 @@ with tab2:
                     st.error(f"⚠️ **High Churn Risk!** Risk: {risk_pct}%")
                 else:
                     st.success(f"✅ **Low Churn Risk** Risk: {risk_pct}%")
+
+    st.divider()
+
+    st.subheader("📈 Churn Risk Distribution")
+    col_churn_dist, col_churn_chart = st.columns(2)
+    churn_dist_df = pd.DataFrame([
+        {"Risk Tier": "Low Risk", "Customers": low_risk},
+        {"Risk Tier": "High Risk", "Customers": high_risk},
+    ])
+    with col_churn_dist:
+        st.write("Distribution of scored customers by churn risk:")
+        st.dataframe(churn_dist_df, use_container_width=True)
+    with col_churn_chart:
+        if total_customers > 0:
+            fig_churn_pie = px.pie(
+                churn_dist_df,
+                names="Risk Tier",
+                values="Customers",
+                color="Risk Tier",
+                title="Churn Risk Share",
+                color_discrete_map={"Low Risk": "#2ca02c", "High Risk": "#d62728"},
+            )
+            st.plotly_chart(fig_churn_pie, use_container_width=True)
+        else:
+            st.info("No churn population data available.")
 
 # TAB 4: MODEL MONITORING & DRIFT
 with tab4:

@@ -27,25 +27,6 @@ def query_bigquery(query_str: str) -> pd.DataFrame:
     return query_job.to_dataframe()
 
 
-def query_bigquery_scalar(query_str: str) -> Any:
-    client = get_bigquery_client()
-    query_job = client.query(query_str)
-    results = query_job.result()
-    for row in results:
-        return row[0]
-    return None
-
-
-def get_total_clustering_predictions() -> int:
-    if _use_bigquery():
-        val = query_bigquery_scalar("SELECT COUNT(*) FROM `retail_data.clustering_predictions_log`")
-        return int(val) if val is not None else 0
-
-    with get_db_cursor() as cursor:
-        cursor.execute("SELECT COUNT(*) FROM clustering_predictions;")
-        return int(cursor.fetchone()[0])
-
-
 def get_latest_clustering_predictions(limit: int = 10) -> pd.DataFrame:
     safe_limit = _validate_limit(limit)
     if _use_bigquery():
@@ -74,10 +55,13 @@ def get_clustering_segment_distribution() -> pd.DataFrame:
     if _use_bigquery():
         query = """
         SELECT
-            label,
-            COUNT(*) as count
-        FROM `retail_data.clustering_predictions_log`
-        GROUP BY label
+            segment AS label,
+            COUNT(*) AS count,
+            ROUND(AVG(recency), 1) AS avg_recency,
+            ROUND(AVG(frequency), 1) AS avg_frequency,
+            ROUND(AVG(avg_order_value), 2) AS avg_order_value
+        FROM `retail_data.customer_segments`
+        GROUP BY segment
         ORDER BY count DESC;
         """
         return query_bigquery(query)
@@ -97,25 +81,36 @@ def get_clustering_segment_distribution() -> pd.DataFrame:
         release_connection(conn)
 
 
-def get_total_churn_predictions() -> int:
+def get_churn_population_summary() -> dict[str, Any]:
     if _use_bigquery():
-        val = query_bigquery_scalar("SELECT COUNT(*) FROM `retail_data.churn_predictions_log`")
-        return int(val) if val is not None else 0
+        query = """
+        SELECT
+            COUNT(*) AS total_customers,
+            COUNTIF(churn_prediction = 1) AS high_risk_customers,
+            COALESCE(AVG(churn_probability), 0.0) AS avg_churn_probability
+        FROM `retail_data.customer_churn_predictions`;
+        """
+        row = query_bigquery(query).iloc[0]
+        total, high_risk, avg_prob = (
+            row["total_customers"],
+            row["high_risk_customers"],
+            row["avg_churn_probability"],
+        )
+    else:
+        with get_db_cursor() as cursor:
+            cursor.execute(
+                "SELECT COUNT(*), COALESCE(SUM(CASE WHEN is_churn = 1 THEN 1 ELSE 0 END), 0), COALESCE(AVG(churn_probability), 0.0) FROM churn_predictions;"
+            )
+            total, high_risk, avg_prob = cursor.fetchone()
 
-    with get_db_cursor() as cursor:
-        cursor.execute("SELECT COUNT(*) FROM churn_predictions;")
-        return int(cursor.fetchone()[0])
-
-
-def get_average_churn_probability() -> float:
-    if _use_bigquery():
-        val = query_bigquery_scalar("SELECT AVG(churn_probability) FROM `retail_data.churn_predictions_log`")
-        return float(val) if val is not None else 0.0
-
-    with get_db_cursor() as cursor:
-        cursor.execute("SELECT AVG(churn_probability) FROM churn_predictions;")
-        avg = cursor.fetchone()[0]
-        return float(avg) if avg is not None else 0.0
+    total_int = int(total or 0)
+    high_int = int(high_risk or 0)
+    return {
+        "total_customers": total_int,
+        "high_risk_customers": high_int,
+        "low_risk_customers": max(total_int - high_int, 0),
+        "avg_churn_probability": float(avg_prob or 0.0),
+    }
 
 
 def get_latest_churn_predictions(limit: int = 10) -> pd.DataFrame:
