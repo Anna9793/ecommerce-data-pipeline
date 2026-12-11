@@ -241,21 +241,6 @@ def product_advisor_endpoint(request: ProductAdvisorRequest):
 # MLOps Training, Drift Monitoring & Administration Endpoints
 # ==============================================================================
 
-@app.post("/train/churn")
-def trigger_churn_retraining():
-    from scripts.train_on_vertex import submit_vertex_training_job
-    job_name = submit_vertex_training_job()
-    project_id = os.getenv("GCP_PROJECT", "anna-ml-pipeline")
-    location = os.getenv("GCP_LOCATION", "us-central1")
-    console_url = f"https://console.cloud.google.com/vertex-ai/locations/{location}/training/{job_name}?project={project_id}"
-    return {
-        "status": "success",
-        "message": "Vertex AI retraining job submitted successfully.",
-        "job_name": job_name,
-        "console_url": console_url
-    }
-
-
 @app.post("/reload-models")
 def reload_models():
     from app.service import reload_production_models
@@ -263,33 +248,10 @@ def reload_models():
     return {"status": "success", "message": "Production models reloaded successfully."}
 
 
-@app.post("/simulate")
-def simulate_stream_endpoint(days: int = 7, reset: bool = False):
-    from scripts.simulate_stream import replay_next_window, reset_replay
-    project_id = os.getenv("GCP_PROJECT", "anna-ml-pipeline")
-
-    if os.getenv("USE_BIGQUERY", "false").lower() != "true":
-        return {"status": "success", "message": f"Local replay mode active (mocked {days}-day window, reset={reset})."}
-
-    if reset:
-        return reset_replay(project_id=project_id)
-    return replay_next_window(days=days, project_id=project_id)
-
-
 @app.get("/monitoring/drift")
 def get_drift_report():
     from src.monitoring import calculate_feature_drift
     return calculate_feature_drift()
-
-
-@app.post("/monitoring/check-and-retrain")
-def check_and_retrain():
-    """
-    Evaluates feature drift and triggers Vertex AI retraining if drift is detected.
-    Returns synchronous evaluation status and Vertex AI console URL for ad-hoc inspection.
-    """
-    from scripts.run_drift_monitor import evaluate_drift_and_retrain
-    return evaluate_drift_and_retrain()
 
 
 @app.post("/events/trigger-job")

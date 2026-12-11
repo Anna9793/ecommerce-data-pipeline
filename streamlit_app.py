@@ -46,40 +46,6 @@ def load_latest_churn_predictions(limit: int = 10) -> pd.DataFrame:
     return get_latest_churn_predictions(limit=limit)
 
 
-def _trigger_replay(params: dict, spinner_msg: str) -> None:
-    with st.spinner(spinner_msg):
-        try:
-            resp = requests.post(f"{API_URL}/simulate", params=params, timeout=60)
-            if resp.status_code != 200:
-                st.error(f"❌ Gateway returned status code {resp.status_code}")
-                st.code(resp.text[:800])
-                return
-
-            data = resp.json()
-            status = data.get("status")
-            if status == "success":
-                if "rows_replayed" in data:
-                    st.success(
-                        f"✅ Replayed {data['rows_replayed']} rows "
-                        f"({data['window_start']} → {data['window_end']})."
-                    )
-                else:
-                    st.success(f"✅ {data['message']}")
-                st.cache_data.clear()
-            elif status == "completed":
-                st.info(f"ℹ️ {data['message']}")
-            elif status == "reset":
-                st.success(
-                    f"✅ Replay reset to baseline (< {data['baseline_cutoff']}). "
-                    f"Removed {data['rows_removed']} rows."
-                )
-                st.cache_data.clear()
-            else:
-                st.error(f"❌ Unexpected replay status: {data}")
-        except Exception as e:
-            st.error(f"❌ Connection error: {str(e)}")
-
-
 def _render_advisor_response(data: dict) -> None:
     st.write(data["intro_message"])
 
@@ -100,33 +66,14 @@ def _render_advisor_response(data: dict) -> None:
 
 
 # Initialize Session States
-if "last_prediction" not in st.session_state:
-    st.session_state["last_prediction"] = None
+if "last_clustering_prediction" not in st.session_state:
+    st.session_state["last_clustering_prediction"] = None
 
 if "last_churn_prediction" not in st.session_state:
     st.session_state["last_churn_prediction"] = None
 
 # Title
 st.set_page_config(page_title="E-commerce ML Dashboard", layout="wide")
-
-# Sidebar Temporal Replay Simulator
-with st.sidebar:
-    st.title("🔴 Live Temporal Replay")
-    st.write("Replay chronological Q4 2011 UCI retail transactions into BigQuery & Pub/Sub.")
-
-    replay_days = st.slider("Replay Window (days)", min_value=1, max_value=30, value=7, step=1)
-
-    if st.button("⚡ Replay Next Window", use_container_width=True):
-        _trigger_replay(
-            {"days": replay_days},
-            f"Replaying next {replay_days}-day window to BigQuery...",
-        )
-
-    if st.button("🔄 Reset Replay to Baseline", use_container_width=True):
-        _trigger_replay(
-            {"reset": True},
-            "Resetting BigQuery transactions to baseline...",
-        )
 
 st.title("🛍️ E-commerce Analytics & ML Dashboard")
 st.caption("Real-time Customer Segmentation & Churn Risk Analytics")
@@ -216,7 +163,7 @@ with tab1:
                     try:
                         response = requests.post(f"{API_URL}/predict/clustering", json=seg_payload, timeout=30)
                         if response.status_code == 200:
-                            st.session_state["last_prediction"] = response.json()
+                            st.session_state["last_clustering_prediction"] = response.json()
                             st.cache_data.clear()
                             st.rerun()
                         else:
@@ -224,8 +171,8 @@ with tab1:
                     except Exception as e:
                         st.error(f"❌ Connection error: {str(e)}")
 
-            if st.session_state["last_prediction"] is not None:
-                result = st.session_state["last_prediction"]
+            if st.session_state["last_clustering_prediction"] is not None:
+                result = st.session_state["last_clustering_prediction"]
                 if result.get("customer_id"):
                     st.caption(f"Customer ID: `{result['customer_id']}`")
                 st.success(f"**Segment:** {result['label']}")
@@ -344,26 +291,6 @@ with tab2:
                 else:
                     st.success(f"✅ **Low Churn Risk** Risk: {risk_pct}%")
 
-        st.subheader("⚙️ Model Operations")
-        with st.container(border=True):
-            st.write("Trigger serverless model retraining in the cloud on GCP Vertex AI using your transactions data.")
-            if st.button("⚡ Trigger Cloud Churn Retraining", use_container_width=True):
-                with st.spinner("Submitting training job to Vertex AI..."):
-                    try:
-                        resp = requests.post(f"{API_URL}/train/churn", timeout=60)
-                        if resp.status_code == 200:
-                            data = resp.json()
-                            console_url = data.get("console_url")
-                            if console_url:
-                                st.success("✅ Retraining job submitted successfully!")
-                                st.markdown(f"[🔗 **Click here to monitor the job run in Vertex AI Console**]({console_url})")
-                            else:
-                                st.success("✅ Retraining job submitted successfully!")
-                        else:
-                            st.error(f"❌ Failed to submit job: {resp.text}")
-                    except Exception as e:
-                        st.error(f"❌ Connection error: {str(e)}")
-
 # TAB 4: MODEL MONITORING & DRIFT
 with tab4:
     st.subheader("📈 Real-time Feature Drift Monitoring")
@@ -379,27 +306,7 @@ with tab4:
             drift_detected = drift_data.get("drift_detected", False)
             if drift_detected:
                 st.error("🔴 **DATA DRIFT DETECTED: Retraining Required!**")
-                
-                # Check-and-retrain button
-                col_btn, col_info = st.columns([1, 2])
-                with col_btn:
-                    if st.button("⚡ Run Closed-Loop Check & Retrain", use_container_width=True):
-                        with st.spinner("Checking drift and triggering Vertex AI CustomJob..."):
-                            try:
-                                retrain_resp = requests.post(f"{API_URL}/monitoring/check-and-retrain", timeout=60)
-                                if retrain_resp.status_code == 200:
-                                    retrain_data = retrain_resp.json()
-                                    if retrain_data.get("status") == "drift_detected":
-                                        st.success("🚀 Drift confirmed! Retraining job submitted successfully!")
-                                        console_url = retrain_data.get("console_url")
-                                        if console_url:
-                                            st.markdown(f"[🔗 **Monitor Retraining Job in Vertex Console**]({console_url})")
-                                    else:
-                                        st.info("ℹ️ " + retrain_data.get("message"))
-                                else:
-                                    st.error(f"❌ Webhook call failed: {retrain_resp.text}")
-                            except Exception as e:
-                                st.error(f"❌ Connection error: {str(e)}")
+                st.info("ℹ️ Automated retraining is handled by `drift-monitor-job` (or via CLI `scripts/train_on_vertex.py`).")
             else:
                 st.success("🟢 **SYSTEM STATUS HEALTHY: No Significant Drift Detected**")
 

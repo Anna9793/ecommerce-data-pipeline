@@ -87,6 +87,7 @@ def replay_next_window(days: int = 7, project_id: str = "anna-ml-pipeline", publ
         )
     return {
         "status": "success",
+        "message": f"Replayed {rows_replayed} rows ({window_start.isoformat()} → {window_end.isoformat()}).",
         "rows_replayed": rows_replayed,
         "window_start": window_start.isoformat(),
         "window_end": window_end.isoformat(),
@@ -109,6 +110,7 @@ def reset_replay(project_id: str = "anna-ml-pipeline") -> dict:
     logger.info("Reset replay: removed %d post-%s rows from transactions.", rows_removed, REPLAY_START_DATE)
     return {
         "status": "reset",
+        "message": f"Replay reset to baseline (< {REPLAY_START_DATE}). Removed {rows_removed} rows.",
         "rows_removed": rows_removed,
         "baseline_cutoff": REPLAY_START_DATE,
     }
