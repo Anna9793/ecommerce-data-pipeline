@@ -92,16 +92,12 @@ with tab1:
 
     with col_left:
         st.subheader("📋 Latest API Predictions Logs")
-        col_lim, col_seg = st.columns([1, 2])
-        with col_lim:
-            seg_limit = st.selectbox("Rows to display", [10, 25, 50, 100], index=0, key="seg_log_limit")
-        latest_df = load_latest_clustering_predictions(seg_limit)
+        latest_df = load_latest_clustering_predictions()
         if not latest_df.empty:
-            with col_seg:
-                selected_segment = st.selectbox(
-                    "Filter by segment",
-                    ["All"] + sorted(latest_df["label"].dropna().unique())
-                )
+            selected_segment = st.selectbox(
+                "Filter by segment",
+                ["All"] + sorted(latest_df["label"].dropna().unique())
+            )
             filtered_df = latest_df
             if selected_segment != "All":
                 filtered_df = latest_df[latest_df["label"] == selected_segment]
@@ -218,8 +214,7 @@ with tab2:
 
     with col_churn_left:
         st.subheader("📋 Latest API Predictions Logs")
-        churn_limit = st.selectbox("Rows to display", [10, 25, 50, 100], index=0, key="churn_log_limit")
-        latest_churn_df = load_latest_churn_predictions(churn_limit)
+        latest_churn_df = load_latest_churn_predictions()
         if not latest_churn_df.empty:
             st.dataframe(
                 latest_churn_df[[
