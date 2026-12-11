@@ -247,10 +247,10 @@ def trigger_churn_retraining():
     job_name = submit_vertex_training_job()
     project_id = os.getenv("GCP_PROJECT", "anna-ml-pipeline")
     location = os.getenv("GCP_LOCATION", "us-central1")
-    console_url = f"https://console.cloud.google.com/vertex-ai/pipelines/locations/{location}/runs/{job_name}?project={project_id}"
+    console_url = f"https://console.cloud.google.com/vertex-ai/locations/{location}/training/{job_name}?project={project_id}"
     return {
         "status": "success",
-        "message": "Vertex AI pipeline run submitted successfully.",
+        "message": "Vertex AI retraining job submitted successfully.",
         "job_name": job_name,
         "console_url": console_url
     }

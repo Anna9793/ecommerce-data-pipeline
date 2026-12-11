@@ -9,12 +9,12 @@ from app.repository import get_total_clustering_predictions
 from app.repository import get_latest_clustering_predictions
 from app.repository import get_clustering_segment_distribution
 
-@patch("app.repository.get_connection")
-def test_get_total_predictions_returns_integer(mock_conn):
+@patch("app.repository.get_db_cursor")
+def test_get_total_predictions_returns_integer(mock_get_cursor):
     # Set up mock cursor returning a single count
     mock_cursor = MagicMock()
     mock_cursor.fetchone.return_value = (10,)
-    mock_conn.return_value.cursor.return_value = mock_cursor
+    mock_get_cursor.return_value.__enter__.return_value = mock_cursor
 
     count = get_total_clustering_predictions()
 

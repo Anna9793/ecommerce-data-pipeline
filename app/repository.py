@@ -1,99 +1,59 @@
-import os
 import logging
-import pandas as pd
-from app.db_postgres import get_connection, release_connection, insert_clustering_prediction
+import os
+from typing import Any
 
-def query_bigquery(query_str):
-    from google.cloud import bigquery
-    project_id = os.getenv("GCP_PROJECT", "anna-ml-pipeline")
-    client = bigquery.Client(project=project_id)
+import pandas as pd
+
+from app.db_bigquery import get_bigquery_client
+from app.db_postgres import get_connection, get_db_cursor, release_connection
+
+logger = logging.getLogger(__name__)
+
+
+def _use_bigquery() -> bool:
+    return os.getenv("USE_BIGQUERY", "false").lower() == "true"
+
+
+def _validate_limit(limit: int) -> int:
+    parsed = int(limit)
+    if parsed < 1:
+        raise ValueError("limit must be a positive integer")
+    return parsed
+
+
+def query_bigquery(query_str: str) -> pd.DataFrame:
+    client = get_bigquery_client()
     query_job = client.query(query_str)
     return query_job.to_dataframe()
 
-def query_bigquery_scalar(query_str):
-    from google.cloud import bigquery
-    project_id = os.getenv("GCP_PROJECT", "anna-ml-pipeline")
-    client = bigquery.Client(project=project_id)
+
+def query_bigquery_scalar(query_str: str) -> Any:
+    client = get_bigquery_client()
     query_job = client.query(query_str)
     results = query_job.result()
     for row in results:
         return row[0]
     return None
 
-def get_total_clustering_predictions():
-    if os.getenv("USE_BIGQUERY", "false").lower() == "true":
-        project_id = os.getenv("GCP_PROJECT", "anna-ml-pipeline")
-        val = query_bigquery_scalar(f"SELECT COUNT(*) FROM `{project_id}.retail_data.clustering_predictions_log`")
+
+def get_total_clustering_predictions() -> int:
+    if _use_bigquery():
+        val = query_bigquery_scalar("SELECT COUNT(*) FROM `retail_data.clustering_predictions_log`")
         return int(val) if val is not None else 0
 
-    conn = get_connection()
-    cursor = conn.cursor()
-    try:
+    with get_db_cursor() as cursor:
         cursor.execute("SELECT COUNT(*) FROM clustering_predictions;")
-        count = cursor.fetchone()[0]
-        return int(count)
-    finally:
-        try:
-            cursor.close()
-        except Exception:
-            pass
-        release_connection(conn)
+        return int(cursor.fetchone()[0])
 
-def get_average_response_time():
-    if os.getenv("USE_BIGQUERY", "false").lower() == "true":
-        project_id = os.getenv("GCP_PROJECT", "anna-ml-pipeline")
-        val = query_bigquery_scalar(f"SELECT AVG(response_time_ms) FROM `{project_id}.retail_data.clustering_predictions_log`")
-        return int(val) if val is not None else 0
 
-    conn = get_connection()
-    cursor = conn.cursor()
-    try:
-        cursor.execute("SELECT AVG(response_time_ms) FROM clustering_predictions;")
-        avg_response = cursor.fetchone()[0]
-        return int(avg_response) if avg_response is not None else 0
-    finally:
-        try:
-            cursor.close()
-        except Exception:
-            pass
-        release_connection(conn)
-
-def get_clustering_predictions_by_model_version():
-    if os.getenv("USE_BIGQUERY", "false").lower() == "true":
-        project_id = os.getenv("GCP_PROJECT", "anna-ml-pipeline")
-        query = f"""
-        SELECT
-            model_version,
-            COUNT(*) as predictions
-        FROM `{project_id}.retail_data.clustering_predictions_log`
-        GROUP BY model_version
-        ORDER BY CAST(model_version AS INT64);
-        """
-        return query_bigquery(query)
-
-    conn = get_connection()
-    try:
-        version_query = """
-        SELECT
-            model_version,
-            COUNT (*) as predictions
-        FROM clustering_predictions
-        GROUP BY model_version
-        ORDER BY CAST(model_version AS INTEGER);
-        """
-        version_df = pd.read_sql(version_query, conn)
-        return version_df
-    finally:
-        release_connection(conn)
-
-def get_latest_clustering_predictions(limit=10):
-    if os.getenv("USE_BIGQUERY", "false").lower() == "true":
-        project_id = os.getenv("GCP_PROJECT", "anna-ml-pipeline")
+def get_latest_clustering_predictions(limit: int = 10) -> pd.DataFrame:
+    safe_limit = _validate_limit(limit)
+    if _use_bigquery():
         query = f"""
         SELECT *
-        FROM `{project_id}.retail_data.clustering_predictions_log`
+        FROM `retail_data.clustering_predictions_log`
         ORDER BY created_at DESC
-        LIMIT {limit};
+        LIMIT {safe_limit};
         """
         return query_bigquery(query)
 
@@ -103,21 +63,20 @@ def get_latest_clustering_predictions(limit=10):
         SELECT *
         FROM clustering_predictions
         ORDER BY created_at DESC
-        LIMIT {limit};
+        LIMIT {safe_limit};
         """
-        latest_df = pd.read_sql(latest_query, conn)
-        return latest_df
+        return pd.read_sql(latest_query, conn)
     finally:
         release_connection(conn)
 
-def get_clustering_segment_distribution():
-    if os.getenv("USE_BIGQUERY", "false").lower() == "true":
-        project_id = os.getenv("GCP_PROJECT", "anna-ml-pipeline")
-        query = f"""
+
+def get_clustering_segment_distribution() -> pd.DataFrame:
+    if _use_bigquery():
+        query = """
         SELECT
             label,
             COUNT(*) as count
-        FROM `{project_id}.retail_data.clustering_predictions_log`
+        FROM `retail_data.clustering_predictions_log`
         GROUP BY label
         ORDER BY count DESC;
         """
@@ -133,60 +92,40 @@ def get_clustering_segment_distribution():
         GROUP BY label
         ORDER BY count DESC;
         """
-        segment_df = pd.read_sql(segment_query, conn)
-        return segment_df
+        return pd.read_sql(segment_query, conn)
     finally:
         release_connection(conn)
 
-def save_clustering_prediction(record):
-    insert_clustering_prediction(record)
 
-def get_total_churn_predictions():
-    if os.getenv("USE_BIGQUERY", "false").lower() == "true":
-        project_id = os.getenv("GCP_PROJECT", "anna-ml-pipeline")
-        val = query_bigquery_scalar(f"SELECT COUNT(*) FROM `{project_id}.retail_data.churn_predictions_log`")
+def get_total_churn_predictions() -> int:
+    if _use_bigquery():
+        val = query_bigquery_scalar("SELECT COUNT(*) FROM `retail_data.churn_predictions_log`")
         return int(val) if val is not None else 0
 
-    conn = get_connection()
-    cursor = conn.cursor()
-    try:
+    with get_db_cursor() as cursor:
         cursor.execute("SELECT COUNT(*) FROM churn_predictions;")
-        count = cursor.fetchone()[0]
-        return int(count)
-    finally:
-        try:
-            cursor.close()
-        except Exception:
-            pass
-        release_connection(conn)
+        return int(cursor.fetchone()[0])
 
-def get_average_churn_probability():
-    if os.getenv("USE_BIGQUERY", "false").lower() == "true":
-        project_id = os.getenv("GCP_PROJECT", "anna-ml-pipeline")
-        val = query_bigquery_scalar(f"SELECT AVG(churn_probability) FROM `{project_id}.retail_data.churn_predictions_log`")
+
+def get_average_churn_probability() -> float:
+    if _use_bigquery():
+        val = query_bigquery_scalar("SELECT AVG(churn_probability) FROM `retail_data.churn_predictions_log`")
         return float(val) if val is not None else 0.0
 
-    conn = get_connection()
-    cursor = conn.cursor()
-    try:
+    with get_db_cursor() as cursor:
         cursor.execute("SELECT AVG(churn_probability) FROM churn_predictions;")
         avg = cursor.fetchone()[0]
         return float(avg) if avg is not None else 0.0
-    finally:
-        try:
-            cursor.close()
-        except Exception:
-            pass
-        release_connection(conn)
 
-def get_latest_churn_predictions(limit=10):
-    if os.getenv("USE_BIGQUERY", "false").lower() == "true":
-        project_id = os.getenv("GCP_PROJECT", "anna-ml-pipeline")
+
+def get_latest_churn_predictions(limit: int = 10) -> pd.DataFrame:
+    safe_limit = _validate_limit(limit)
+    if _use_bigquery():
         query = f"""
         SELECT *
-        FROM `{project_id}.retail_data.churn_predictions_log`
+        FROM `retail_data.churn_predictions_log`
         ORDER BY created_at DESC
-        LIMIT {limit};
+        LIMIT {safe_limit};
         """
         return query_bigquery(query)
 
@@ -196,9 +135,8 @@ def get_latest_churn_predictions(limit=10):
         SELECT *
         FROM churn_predictions
         ORDER BY created_at DESC
-        LIMIT {limit};
+        LIMIT {safe_limit};
         """
-        latest_df = pd.read_sql(latest_query, conn)
-        return latest_df
+        return pd.read_sql(latest_query, conn)
     finally:
         release_connection(conn)
