@@ -137,17 +137,23 @@ def test_gold_feature_computation():
     assert cust_b["cancellation_rate"] == 0.5  # 1 cancellation out of 2 orders (103, C106)
 
 
-def test_data_mode_precedence(monkeypatch):
+def test_data_mode_precedence(monkeypatch, tmp_path):
     """
     Verifies that explicit parameter use_bigquery=False forces local loading
     even when USE_BIGQUERY=true is set in the environment.
     """
     monkeypatch.setenv("USE_BIGQUERY", "true")
+    fake_gold = tmp_path / "customer_features.csv"
+    fake_gold.write_text(
+        "customer_id,recency,frequency,avg_order_value,spending_velocity,cancellation_rate,preferred_shopping_hour\n"
+        "17850,10,5,120.5,1.1,0.0,10\n"
+    )
 
     # load_gold with explicit use_bigquery=False must read local file without querying BigQuery
-    df = load_gold(use_bigquery=False)
+    df = load_gold(path=fake_gold, use_bigquery=False)
     assert isinstance(df, pd.DataFrame)
     assert not df.empty
+    assert len(df) == 1
     assert df.isnull().sum().sum() == 0
 
 
