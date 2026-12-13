@@ -133,18 +133,17 @@ with tab1:
 
 # TAB 2: CHURN PREDICTION
 with tab2:
-    churn_threshold = st.slider(
-        "Minimum Churn Probability to Flag as High Risk",
-        min_value=0.10,
-        max_value=0.90,
-        value=0.50,
-        step=0.05,
-        help="Customers with churn probability >= threshold are classified as High Risk (applies to portfolio KPIs, campaign target list, and individual API lookups).",
-        key="churn_threshold",
-    )
     churn_pop_df = load_churn_population_predictions()
     total_customers = len(churn_pop_df)
-    high_risk_df = churn_pop_df[churn_pop_df["churn_probability"] >= churn_threshold] if not churn_pop_df.empty else churn_pop_df
+    target_cols = [
+        c for c in ["customer_id", "churn_probability", "recency", "frequency", "avg_order_value"]
+        if c in churn_pop_df.columns
+    ]
+    high_risk_df = (
+        churn_pop_df.loc[churn_pop_df["churn_prediction"] == 1, target_cols]
+        if not churn_pop_df.empty
+        else churn_pop_df
+    )
     high_risk = len(high_risk_df)
     avg_churn_prob = float(churn_pop_df["churn_probability"].mean()) if not churn_pop_df.empty else 0.0
     risk_share = (high_risk / total_customers * 100.0) if total_customers > 0 else 0.0
@@ -154,20 +153,20 @@ with tab2:
     with cc1:
         st.metric(label="Scored Customers", value=total_customers)
     with cc2:
-        st.metric(label=f"High-Risk Customers (≥ {churn_threshold:.2f})", value=f"{high_risk} ({risk_share:.1f}%)")
+        st.metric(label="High-Risk Customers", value=f"{high_risk} ({risk_share:.1f}%)")
     with cc3:
         st.metric(label="Average Churn Risk", value=f"{avg_churn_prob * 100:.1f}%")
 
     st.divider()
 
-    st.subheader("📈 Churn Probability Distribution & Campaign Target List")
+    st.subheader("📈 Churn Probability Distribution & High-Risk Customers")
     col_hist, col_targets = st.columns(2)
     with col_hist:
         st.write("Probability distribution across scored customers:")
         if not churn_pop_df.empty:
-            hist_df = churn_pop_df[["churn_probability"]].copy()
-            hist_df["Risk Tier"] = hist_df["churn_probability"].apply(
-                lambda p: "High Risk" if p >= churn_threshold else "Low Risk"
+            hist_df = churn_pop_df[["churn_probability", "churn_prediction"]].copy()
+            hist_df["Risk Tier"] = hist_df["churn_prediction"].apply(
+                lambda pred: "High Risk" if pred == 1 else "Low Risk"
             )
             fig_hist = px.histogram(
                 hist_df,
@@ -177,23 +176,16 @@ with tab2:
                 labels={"churn_probability": "Churn Probability"},
                 color_discrete_map={"Low Risk": "#2ca02c", "High Risk": "#d62728"},
             )
-            fig_hist.add_vline(
-                x=churn_threshold,
-                line_dash="dash",
-                line_color="#d62728",
-                annotation_text=f"Threshold ({churn_threshold:.2f})",
-                annotation_position="top right",
-            )
             st.plotly_chart(fig_hist, use_container_width=True)
         else:
             st.info("No churn population data available.")
     with col_targets:
-        st.write(f"High-risk campaign target list ({high_risk} customers):")
+        st.write(f"High-risk customers ({high_risk}):")
         st.dataframe(high_risk_df, use_container_width=True, height=340)
         st.download_button(
             "⬇️ Download High-Risk Customers (CSV)",
             data=high_risk_df.to_csv(index=False).encode("utf-8"),
-            file_name=f"high_risk_customers_threshold_{churn_threshold:.2f}.csv",
+            file_name="high_risk_customers.csv",
             mime="text/csv",
             use_container_width=True,
             disabled=high_risk_df.empty,
@@ -214,7 +206,7 @@ with tab2:
                 else:
                     _run_customer_lookup(
                         "/predict/churn",
-                        {"customer_id": clean_id, "threshold": churn_threshold},
+                        {"customer_id": clean_id},
                         "last_churn_prediction",
                     )
 
@@ -228,7 +220,6 @@ with tab2:
                     st.error(f"⚠️ **High Churn Risk!** Risk: {risk_pct}%")
                 else:
                     st.success(f"✅ **Low Churn Risk** Risk: {risk_pct}%")
-                st.caption(f"Threshold applied: {churn_res['threshold_applied']:.2f}")
 
 # TAB 4: MODEL MONITORING & DRIFT
 with tab4:
