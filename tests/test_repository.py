@@ -18,7 +18,6 @@ def test_get_churn_population_predictions_returns_dataframe(mock_conn):
             {
                 "customer_id": "17850",
                 "churn_probability": 0.72,
-                "churn_prediction": 1,
                 "recency": 90,
                 "frequency": 2,
                 "avg_order_value": 45.0,
@@ -30,7 +29,6 @@ def test_get_churn_population_predictions_returns_dataframe(mock_conn):
         assert isinstance(df, pd.DataFrame)
         assert "customer_id" in df.columns
         assert "churn_probability" in df.columns
-        assert "churn_prediction" in df.columns
 
 
 @patch("app.repository.get_connection")

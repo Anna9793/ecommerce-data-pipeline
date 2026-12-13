@@ -55,7 +55,6 @@ def get_churn_population_predictions() -> pd.DataFrame:
         SELECT
             customer_id,
             churn_probability,
-            churn_prediction,
             recency,
             frequency,
             avg_order_value
@@ -70,7 +69,6 @@ def get_churn_population_predictions() -> pd.DataFrame:
         SELECT
             customer_id,
             churn_probability,
-            is_churn AS churn_prediction,
             recency,
             frequency,
             avg_order_value
