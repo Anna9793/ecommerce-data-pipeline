@@ -1,6 +1,5 @@
 import logging
 import os
-from typing import Any
 
 import pandas as pd
 
@@ -14,41 +13,10 @@ def _use_bigquery() -> bool:
     return os.getenv("USE_BIGQUERY", "false").lower() == "true"
 
 
-def _validate_limit(limit: int) -> int:
-    parsed = int(limit)
-    if parsed < 1:
-        raise ValueError("limit must be a positive integer")
-    return parsed
-
-
 def query_bigquery(query_str: str) -> pd.DataFrame:
     client = get_bigquery_client()
     query_job = client.query(query_str)
     return query_job.to_dataframe()
-
-
-def get_latest_clustering_predictions(limit: int = 10) -> pd.DataFrame:
-    safe_limit = _validate_limit(limit)
-    if _use_bigquery():
-        query = f"""
-        SELECT *
-        FROM `retail_data.clustering_predictions_log`
-        ORDER BY created_at DESC
-        LIMIT {safe_limit};
-        """
-        return query_bigquery(query)
-
-    conn = get_connection()
-    try:
-        latest_query = f"""
-        SELECT *
-        FROM clustering_predictions
-        ORDER BY created_at DESC
-        LIMIT {safe_limit};
-        """
-        return pd.read_sql(latest_query, conn)
-    finally:
-        release_connection(conn)
 
 
 def get_clustering_segment_distribution() -> pd.DataFrame:
@@ -108,29 +76,5 @@ def get_churn_population_predictions() -> pd.DataFrame:
         ORDER BY churn_probability DESC;
         """
         return pd.read_sql(pop_query, conn)
-    finally:
-        release_connection(conn)
-
-
-def get_latest_churn_predictions(limit: int = 10) -> pd.DataFrame:
-    safe_limit = _validate_limit(limit)
-    if _use_bigquery():
-        query = f"""
-        SELECT *
-        FROM `retail_data.churn_predictions_log`
-        ORDER BY created_at DESC
-        LIMIT {safe_limit};
-        """
-        return query_bigquery(query)
-
-    conn = get_connection()
-    try:
-        latest_query = f"""
-        SELECT *
-        FROM churn_predictions
-        ORDER BY created_at DESC
-        LIMIT {safe_limit};
-        """
-        return pd.read_sql(latest_query, conn)
     finally:
         release_connection(conn)

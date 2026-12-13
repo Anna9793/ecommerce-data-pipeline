@@ -1,5 +1,4 @@
 import os
-import time
 import streamlit as st
 import requests
 import pandas as pd
@@ -9,9 +8,7 @@ API_URL = os.getenv("API_URL", "http://127.0.0.1:8000")
 
 from app.repository import (
     get_clustering_segment_distribution,
-    get_latest_clustering_predictions,
     get_churn_population_predictions,
-    get_latest_churn_predictions,
 )
 
 
@@ -21,18 +18,8 @@ def load_clustering_segment_distribution() -> pd.DataFrame:
 
 
 @st.cache_data(ttl=60)
-def load_latest_clustering_predictions(limit: int = 5) -> pd.DataFrame:
-    return get_latest_clustering_predictions(limit=limit)
-
-
-@st.cache_data(ttl=60)
 def load_churn_population_predictions() -> pd.DataFrame:
     return get_churn_population_predictions()
-
-
-@st.cache_data(ttl=60)
-def load_latest_churn_predictions(limit: int = 5) -> pd.DataFrame:
-    return get_latest_churn_predictions(limit=limit)
 
 
 def _run_customer_lookup(endpoint: str, payload: dict, state_key: str) -> None:
@@ -47,8 +34,6 @@ def _run_customer_lookup(endpoint: str, payload: dict, state_key: str) -> None:
         return
 
     st.session_state[state_key] = response.json()
-    time.sleep(1.5)
-    st.cache_data.clear()
     st.rerun()
 
 
@@ -106,22 +91,24 @@ with tab1:
 
     st.divider()
 
-    col_left, col_right = st.columns([2, 1])
-
-    with col_left:
-        st.subheader("📋 Latest API Predictions Logs")
-        latest_df = load_latest_clustering_predictions()
-        if not latest_df.empty:
-            seg_cols = [
-                c for c in ["customer_id", "recency", "frequency", "avg_order_value", "cluster", "label", "created_at"]
-                if c in latest_df.columns
-            ]
-            st.dataframe(latest_df[seg_cols], use_container_width=True)
+    st.subheader("📈 Segment Distribution")
+    col_dist, col_chart = st.columns(2)
+    with col_dist:
+        st.write("Distribution of customers across segments:")
+        st.dataframe(segment_df, use_container_width=True)
+    with col_chart:
+        st.write("Segment share:")
+        if not segment_df.empty:
+            fig_pie = px.pie(segment_df, names="label", values="count")
+            st.plotly_chart(fig_pie, use_container_width=True)
         else:
-            st.info("No predictions found in the database.")
+            st.info("No segment distribution data available.")
 
-    with col_right:
-        st.subheader("🎯 Customer Segment Lookup")
+    st.divider()
+
+    st.subheader("🎯 Customer Segment Lookup")
+    col_lookup, _ = st.columns([1, 2])
+    with col_lookup:
         with st.container(border=True):
             seg_customer_id = st.text_input("Customer ID", value="17850", key="seg_customer_id")
 
@@ -142,21 +129,6 @@ with tab1:
                     st.caption(f"Customer ID: `{result['customer_id']}`")
                 st.success(f"**Segment:** {result['label']}")
                 st.info(f"**Cluster ID:** {result['cluster']}")
-
-    st.divider()
-
-    st.subheader("📈 Segment Distribution")
-    col_dist, col_chart = st.columns(2)
-    with col_dist:
-        st.write("Distribution of customers across segments:")
-        st.dataframe(segment_df, use_container_width=True)
-    with col_chart:
-        st.write("Segment share:")
-        if not segment_df.empty:
-            fig_pie = px.pie(segment_df, names="label", values="count")
-            st.plotly_chart(fig_pie, use_container_width=True)
-        else:
-            st.info("No segment distribution data available.")
 
 
 # TAB 2: CHURN PREDICTION
@@ -185,61 +157,6 @@ with tab2:
         st.metric(label=f"High-Risk Customers (≥ {churn_threshold:.2f})", value=f"{high_risk} ({risk_share:.1f}%)")
     with cc3:
         st.metric(label="Average Churn Risk", value=f"{avg_churn_prob * 100:.1f}%")
-
-    st.divider()
-
-    col_churn_left, col_churn_right = st.columns([2, 1])
-
-    with col_churn_left:
-        st.subheader("📋 Latest API Predictions Logs")
-        latest_churn_df = load_latest_churn_predictions()
-        if not latest_churn_df.empty:
-            churn_cols = [
-                c for c in [
-                    "customer_id",
-                    "recency",
-                    "frequency",
-                    "avg_order_value",
-                    "spending_velocity",
-                    "cancellation_rate",
-                    "preferred_shopping_hour",
-                    "churn_probability",
-                    "is_churn",
-                    "created_at",
-                ]
-                if c in latest_churn_df.columns
-            ]
-            st.dataframe(latest_churn_df[churn_cols], use_container_width=True)
-        else:
-            st.info("No churn predictions found in the database.")
-
-    with col_churn_right:
-        st.subheader("🔮 Customer Churn Lookup")
-        with st.container(border=True):
-            churn_customer_id = st.text_input("Customer ID", value="17850", key="churn_customer_id")
-
-            if st.button("Predict Churn Risk", use_container_width=True):
-                clean_id = churn_customer_id.strip()
-                if not clean_id:
-                    st.warning("Please enter a valid Customer ID.")
-                else:
-                    _run_customer_lookup(
-                        "/predict/churn",
-                        {"customer_id": clean_id, "threshold": churn_threshold},
-                        "last_churn_prediction",
-                    )
-
-            if st.session_state["last_churn_prediction"] is not None:
-                churn_res = st.session_state["last_churn_prediction"]
-                if churn_res.get("customer_id"):
-                    st.caption(f"Customer ID: `{churn_res['customer_id']}`")
-                risk_pct = round(churn_res['churn_probability'] * 100, 1)
-                
-                if churn_res['is_churn'] == 1:
-                    st.error(f"⚠️ **High Churn Risk!** Risk: {risk_pct}%")
-                else:
-                    st.success(f"✅ **Low Churn Risk** Risk: {risk_pct}%")
-                st.caption(f"Threshold applied: {churn_res['threshold_applied']:.2f}")
 
     st.divider()
 
@@ -281,6 +198,37 @@ with tab2:
             use_container_width=True,
             disabled=high_risk_df.empty,
         )
+
+    st.divider()
+
+    st.subheader("🔮 Customer Churn Lookup")
+    col_churn_lookup, _ = st.columns([1, 2])
+    with col_churn_lookup:
+        with st.container(border=True):
+            churn_customer_id = st.text_input("Customer ID", value="17850", key="churn_customer_id")
+
+            if st.button("Predict Churn Risk", use_container_width=True):
+                clean_id = churn_customer_id.strip()
+                if not clean_id:
+                    st.warning("Please enter a valid Customer ID.")
+                else:
+                    _run_customer_lookup(
+                        "/predict/churn",
+                        {"customer_id": clean_id, "threshold": churn_threshold},
+                        "last_churn_prediction",
+                    )
+
+            if st.session_state["last_churn_prediction"] is not None:
+                churn_res = st.session_state["last_churn_prediction"]
+                if churn_res.get("customer_id"):
+                    st.caption(f"Customer ID: `{churn_res['customer_id']}`")
+                risk_pct = round(churn_res['churn_probability'] * 100, 1)
+
+                if churn_res['is_churn'] == 1:
+                    st.error(f"⚠️ **High Churn Risk!** Risk: {risk_pct}%")
+                else:
+                    st.success(f"✅ **Low Churn Risk** Risk: {risk_pct}%")
+                st.caption(f"Threshold applied: {churn_res['threshold_applied']:.2f}")
 
 # TAB 4: MODEL MONITORING & DRIFT
 with tab4:
