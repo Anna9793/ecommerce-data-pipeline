@@ -1,4 +1,5 @@
 import os
+import time
 import streamlit as st
 import requests
 import pandas as pd
@@ -32,6 +33,23 @@ def load_churn_population_summary(threshold: float = 0.5) -> dict:
 @st.cache_data(ttl=60)
 def load_latest_churn_predictions(limit: int = 5) -> pd.DataFrame:
     return get_latest_churn_predictions(limit=limit)
+
+
+def _run_customer_lookup(endpoint: str, payload: dict, state_key: str) -> None:
+    try:
+        response = requests.post(f"{API_URL}{endpoint}", json=payload, timeout=30)
+    except Exception as e:
+        st.error(f"❌ Connection error: {str(e)}")
+        return
+
+    if response.status_code != 200:
+        st.error(f"❌ Prediction failed ({response.status_code}): {response.text[:500]}")
+        return
+
+    st.session_state[state_key] = response.json()
+    time.sleep(1.5)
+    st.cache_data.clear()
+    st.rerun()
 
 
 def _render_advisor_response(data: dict) -> None:
@@ -112,20 +130,11 @@ with tab1:
                 if not clean_id:
                     st.warning("Please enter a valid Customer ID.")
                 else:
-                    try:
-                        response = requests.post(
-                            f"{API_URL}/predict/clustering",
-                            json={"customer_id": clean_id},
-                            timeout=30,
-                        )
-                        if response.status_code == 200:
-                            st.session_state["last_clustering_prediction"] = response.json()
-                            st.cache_data.clear()
-                            st.rerun()
-                        else:
-                            st.error(f"❌ Prediction failed ({response.status_code}): {response.text[:500]}")
-                    except Exception as e:
-                        st.error(f"❌ Connection error: {str(e)}")
+                    _run_customer_lookup(
+                        "/predict/clustering",
+                        {"customer_id": clean_id},
+                        "last_clustering_prediction",
+                    )
 
             if st.session_state["last_clustering_prediction"] is not None:
                 result = st.session_state["last_clustering_prediction"]
@@ -213,20 +222,11 @@ with tab2:
                 if not clean_id:
                     st.warning("Please enter a valid Customer ID.")
                 else:
-                    try:
-                        response = requests.post(
-                            f"{API_URL}/predict/churn",
-                            json={"customer_id": clean_id, "threshold": churn_threshold},
-                            timeout=30,
-                        )
-                        if response.status_code == 200:
-                            st.session_state["last_churn_prediction"] = response.json()
-                            st.cache_data.clear()
-                            st.rerun()
-                        else:
-                            st.error(f"❌ Prediction failed ({response.status_code}): {response.text[:500]}")
-                    except Exception as e:
-                        st.error(f"❌ Connection error: {str(e)}")
+                    _run_customer_lookup(
+                        "/predict/churn",
+                        {"customer_id": clean_id, "threshold": churn_threshold},
+                        "last_churn_prediction",
+                    )
 
             if st.session_state["last_churn_prediction"] is not None:
                 churn_res = st.session_state["last_churn_prediction"]
