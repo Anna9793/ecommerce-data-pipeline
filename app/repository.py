@@ -5,7 +5,7 @@ from typing import Any
 import pandas as pd
 
 from app.db_bigquery import get_bigquery_client
-from app.db_postgres import get_connection, get_db_cursor, release_connection
+from app.db_postgres import get_connection, release_connection
 
 logger = logging.getLogger(__name__)
 
@@ -18,13 +18,6 @@ def _validate_limit(limit: int) -> int:
     parsed = int(limit)
     if parsed < 1:
         raise ValueError("limit must be a positive integer")
-    return parsed
-
-
-def _validate_threshold(threshold: float) -> float:
-    parsed = float(threshold)
-    if not 0.0 <= parsed <= 1.0:
-        raise ValueError("threshold must be between 0.0 and 1.0")
     return parsed
 
 
@@ -88,38 +81,35 @@ def get_clustering_segment_distribution() -> pd.DataFrame:
         release_connection(conn)
 
 
-def get_churn_population_summary(threshold: float = 0.5) -> dict[str, Any]:
-    safe_threshold = _validate_threshold(threshold)
+def get_churn_population_predictions() -> pd.DataFrame:
     if _use_bigquery():
-        query = f"""
+        query = """
         SELECT
-            COUNT(*) AS total_customers,
-            COUNTIF(churn_probability >= {safe_threshold}) AS high_risk_customers,
-            COALESCE(AVG(churn_probability), 0.0) AS avg_churn_probability
-        FROM `retail_data.customer_churn_predictions`;
+            customer_id,
+            churn_probability,
+            recency,
+            frequency,
+            avg_order_value
+        FROM `retail_data.customer_churn_predictions`
+        ORDER BY churn_probability DESC;
         """
-        row = query_bigquery(query).iloc[0]
-        total, high_risk, avg_prob = (
-            row["total_customers"],
-            row["high_risk_customers"],
-            row["avg_churn_probability"],
-        )
-    else:
-        with get_db_cursor() as cursor:
-            cursor.execute(
-                "SELECT COUNT(*), COALESCE(SUM(CASE WHEN churn_probability >= %s THEN 1 ELSE 0 END), 0), COALESCE(AVG(churn_probability), 0.0) FROM churn_predictions;",
-                (safe_threshold,),
-            )
-            total, high_risk, avg_prob = cursor.fetchone()
+        return query_bigquery(query)
 
-    total_int = int(total or 0)
-    high_int = int(high_risk or 0)
-    return {
-        "total_customers": total_int,
-        "high_risk_customers": high_int,
-        "low_risk_customers": max(total_int - high_int, 0),
-        "avg_churn_probability": float(avg_prob or 0.0),
-    }
+    conn = get_connection()
+    try:
+        pop_query = """
+        SELECT
+            customer_id,
+            churn_probability,
+            recency,
+            frequency,
+            avg_order_value
+        FROM churn_predictions
+        ORDER BY churn_probability DESC;
+        """
+        return pd.read_sql(pop_query, conn)
+    finally:
+        release_connection(conn)
 
 
 def get_latest_churn_predictions(limit: int = 10) -> pd.DataFrame:

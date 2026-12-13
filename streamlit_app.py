@@ -10,7 +10,7 @@ API_URL = os.getenv("API_URL", "http://127.0.0.1:8000")
 from app.repository import (
     get_clustering_segment_distribution,
     get_latest_clustering_predictions,
-    get_churn_population_summary,
+    get_churn_population_predictions,
     get_latest_churn_predictions,
 )
 
@@ -26,8 +26,8 @@ def load_latest_clustering_predictions(limit: int = 5) -> pd.DataFrame:
 
 
 @st.cache_data(ttl=60)
-def load_churn_population_summary(threshold: float = 0.5) -> dict:
-    return get_churn_population_summary(threshold=threshold)
+def load_churn_population_predictions() -> pd.DataFrame:
+    return get_churn_population_predictions()
 
 
 @st.cache_data(ttl=60)
@@ -151,8 +151,9 @@ with tab1:
         st.write("Distribution of customers across segments:")
         st.dataframe(segment_df, use_container_width=True)
     with col_chart:
+        st.write("Segment share:")
         if not segment_df.empty:
-            fig_pie = px.pie(segment_df, names="label", values="count", title="Segment Share")
+            fig_pie = px.pie(segment_df, names="label", values="count")
             st.plotly_chart(fig_pie, use_container_width=True)
         else:
             st.info("No segment distribution data available.")
@@ -161,19 +162,19 @@ with tab1:
 # TAB 2: CHURN PREDICTION
 with tab2:
     churn_threshold = st.slider(
-        "Decision Threshold (Churn Risk Cutoff)",
+        "Minimum Churn Probability to Flag as High Risk",
         min_value=0.10,
         max_value=0.90,
         value=0.50,
         step=0.05,
-        help="Customers with churn probability >= threshold are classified as High Risk (applies to both portfolio KPIs and individual API predictions).",
+        help="Customers with churn probability >= threshold are classified as High Risk (applies to portfolio KPIs, campaign target list, and individual API lookups).",
         key="churn_threshold",
     )
-    churn_summary = load_churn_population_summary(churn_threshold)
-    total_customers = churn_summary["total_customers"]
-    high_risk = churn_summary["high_risk_customers"]
-    low_risk = churn_summary["low_risk_customers"]
-    avg_churn_prob = churn_summary["avg_churn_probability"]
+    churn_pop_df = load_churn_population_predictions()
+    total_customers = len(churn_pop_df)
+    high_risk_df = churn_pop_df[churn_pop_df["churn_probability"] >= churn_threshold] if not churn_pop_df.empty else churn_pop_df
+    high_risk = len(high_risk_df)
+    avg_churn_prob = float(churn_pop_df["churn_probability"].mean()) if not churn_pop_df.empty else 0.0
     risk_share = (high_risk / total_customers * 100.0) if total_customers > 0 else 0.0
 
     st.subheader("Customer Churn Overview")
@@ -242,28 +243,44 @@ with tab2:
 
     st.divider()
 
-    st.subheader("📈 Churn Risk Distribution")
-    col_churn_dist, col_churn_chart = st.columns(2)
-    churn_dist_df = pd.DataFrame([
-        {"Risk Tier": "Low Risk", "Customers": low_risk},
-        {"Risk Tier": "High Risk", "Customers": high_risk},
-    ])
-    with col_churn_dist:
-        st.write("Distribution of scored customers by churn risk:")
-        st.dataframe(churn_dist_df, use_container_width=True)
-    with col_churn_chart:
-        if total_customers > 0:
-            fig_churn_pie = px.pie(
-                churn_dist_df,
-                names="Risk Tier",
-                values="Customers",
+    st.subheader("📈 Churn Probability Distribution & Campaign Target List")
+    col_hist, col_targets = st.columns(2)
+    with col_hist:
+        st.write("Probability distribution across scored customers:")
+        if not churn_pop_df.empty:
+            hist_df = churn_pop_df[["churn_probability"]].copy()
+            hist_df["Risk Tier"] = hist_df["churn_probability"].apply(
+                lambda p: "High Risk" if p >= churn_threshold else "Low Risk"
+            )
+            fig_hist = px.histogram(
+                hist_df,
+                x="churn_probability",
                 color="Risk Tier",
-                title="Churn Risk Share",
+                nbins=30,
+                labels={"churn_probability": "Churn Probability"},
                 color_discrete_map={"Low Risk": "#2ca02c", "High Risk": "#d62728"},
             )
-            st.plotly_chart(fig_churn_pie, use_container_width=True)
+            fig_hist.add_vline(
+                x=churn_threshold,
+                line_dash="dash",
+                line_color="#d62728",
+                annotation_text=f"Threshold ({churn_threshold:.2f})",
+                annotation_position="top right",
+            )
+            st.plotly_chart(fig_hist, use_container_width=True)
         else:
             st.info("No churn population data available.")
+    with col_targets:
+        st.write(f"High-risk campaign target list ({high_risk} customers):")
+        st.dataframe(high_risk_df, use_container_width=True, height=340)
+        st.download_button(
+            "⬇️ Download High-Risk Customers (CSV)",
+            data=high_risk_df.to_csv(index=False).encode("utf-8"),
+            file_name=f"high_risk_customers_threshold_{churn_threshold:.2f}.csv",
+            mime="text/csv",
+            use_container_width=True,
+            disabled=high_risk_df.empty,
+        )
 
 # TAB 4: MODEL MONITORING & DRIFT
 with tab4:

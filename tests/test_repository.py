@@ -2,37 +2,34 @@ import os
 # Force local mode for repository tests to bypass remote BigQuery queries
 os.environ["USE_BIGQUERY"] = "false"
 
-from unittest.mock import patch, MagicMock
+from unittest.mock import patch
 import pandas as pd
-import pytest
 
 from app.repository import (
-    get_churn_population_summary,
+    get_churn_population_predictions,
     get_clustering_segment_distribution,
     get_latest_clustering_predictions,
 )
 
 
-@patch("app.repository.get_db_cursor")
-def test_get_churn_population_summary_returns_dict(mock_get_cursor):
-    mock_cursor = MagicMock()
-    mock_cursor.fetchone.return_value = (10, 3, 0.35)
-    mock_get_cursor.return_value.__enter__.return_value = mock_cursor
+@patch("app.repository.get_connection")
+def test_get_churn_population_predictions_returns_dataframe(mock_conn):
+    with patch("pandas.read_sql") as mock_read_sql:
+        mock_read_sql.return_value = pd.DataFrame([
+            {
+                "customer_id": "17850",
+                "churn_probability": 0.72,
+                "recency": 90,
+                "frequency": 2,
+                "avg_order_value": 45.0,
+            }
+        ])
 
-    summary = get_churn_population_summary(threshold=0.6)
+        df = get_churn_population_predictions()
 
-    assert mock_cursor.execute.call_args[0][1] == (0.6,)
-    assert summary == {
-        "total_customers": 10,
-        "high_risk_customers": 3,
-        "low_risk_customers": 7,
-        "avg_churn_probability": 0.35,
-    }
-
-
-def test_get_churn_population_summary_rejects_invalid_threshold():
-    with pytest.raises(ValueError, match="between 0.0 and 1.0"):
-        get_churn_population_summary(threshold=1.5)
+        assert isinstance(df, pd.DataFrame)
+        assert "customer_id" in df.columns
+        assert "churn_probability" in df.columns
 
 
 @patch("app.repository.get_connection")
