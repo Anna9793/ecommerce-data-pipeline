@@ -21,6 +21,8 @@ def test_get_churn_population_predictions_returns_dataframe(mock_conn):
                 "recency": 90,
                 "frequency": 2,
                 "avg_order_value": 45.0,
+                "spending_velocity": 1.1,
+                "cancellation_rate": 0.05,
             }
         ])
 
@@ -29,6 +31,8 @@ def test_get_churn_population_predictions_returns_dataframe(mock_conn):
         assert isinstance(df, pd.DataFrame)
         assert "customer_id" in df.columns
         assert "churn_probability" in df.columns
+        assert "spending_velocity" in df.columns
+        assert "cancellation_rate" in df.columns
 
 
 @patch("app.repository.get_connection")

@@ -57,7 +57,9 @@ def get_churn_population_predictions() -> pd.DataFrame:
             churn_probability,
             recency,
             frequency,
-            avg_order_value
+            avg_order_value,
+            spending_velocity,
+            cancellation_rate
         FROM `retail_data.customer_churn_predictions`
         ORDER BY churn_probability DESC;
         """
@@ -71,7 +73,9 @@ def get_churn_population_predictions() -> pd.DataFrame:
             churn_probability,
             recency,
             frequency,
-            avg_order_value
+            avg_order_value,
+            spending_velocity,
+            cancellation_rate
         FROM churn_predictions
         ORDER BY churn_probability DESC;
         """
