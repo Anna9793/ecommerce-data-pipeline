@@ -3,7 +3,7 @@ fastapi>=0.109.0
 uvicorn>=0.27.0
 pydantic>=2.6.0
 pydantic-settings>=2.0.0
-streamlit>=1.31.0
+streamlit>=1.50.0
 plotly>=5.18.0
 
 # Data Science, ML & Tracking

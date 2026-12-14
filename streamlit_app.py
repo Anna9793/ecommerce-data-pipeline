@@ -95,12 +95,12 @@ with tab1:
     col_dist, col_chart = st.columns(2)
     with col_dist:
         st.write("Distribution of customers across segments:")
-        st.dataframe(segment_df, use_container_width=True)
+        st.dataframe(segment_df, width="stretch")
     with col_chart:
         st.write("Segment share:")
         if not segment_df.empty:
             fig_pie = px.pie(segment_df, names="label", values="count")
-            st.plotly_chart(fig_pie, use_container_width=True)
+            st.plotly_chart(fig_pie, width="stretch")
         else:
             st.info("No segment distribution data available.")
 
@@ -112,7 +112,7 @@ with tab1:
         with st.container(border=True):
             seg_customer_id = st.text_input("Customer ID", value="17850", key="seg_customer_id")
 
-            if st.button("Predict Segment", use_container_width=True):
+            if st.button("Predict Segment", width="stretch"):
                 clean_id = seg_customer_id.strip()
                 if not clean_id:
                     st.warning("Please enter a valid Customer ID.")
@@ -185,18 +185,18 @@ with tab2:
                 annotation_text=f"Threshold ({churn_threshold:.2f})",
                 annotation_position="top right",
             )
-            st.plotly_chart(fig_hist, use_container_width=True)
+            st.plotly_chart(fig_hist, width="stretch")
         else:
             st.info("No churn population data available.")
     with col_targets:
         st.write(f"High-risk campaign target list ({high_risk} customers):")
-        st.dataframe(high_risk_df, use_container_width=True, height=340)
+        st.dataframe(high_risk_df, width="stretch", height=340)
         st.download_button(
             "⬇️ Download High-Risk Customers (CSV)",
             data=high_risk_df.to_csv(index=False).encode("utf-8"),
             file_name=f"high_risk_customers_threshold_{churn_threshold:.2f}.csv",
             mime="text/csv",
-            use_container_width=True,
+            width="stretch",
             disabled=high_risk_df.empty,
         )
 
@@ -208,7 +208,7 @@ with tab2:
         with st.container(border=True):
             churn_customer_id = st.text_input("Customer ID", value="17850", key="churn_customer_id")
 
-            if st.button("Predict Churn Risk", use_container_width=True):
+            if st.button("Predict Churn Risk", width="stretch"):
                 clean_id = churn_customer_id.strip()
                 if not clean_id:
                     st.warning("Please enter a valid Customer ID.")
@@ -274,7 +274,7 @@ with tab4:
                         "Status": "🔴 DRIFTED" if stats["drifted"] else "🟢 Healthy"
                     })
                 summary_df = pd.DataFrame(table_rows)
-                st.dataframe(summary_df, use_container_width=True)
+                st.dataframe(summary_df, width="stretch")
 
                 st.divider()
 
@@ -295,7 +295,7 @@ with tab4:
                     annotation_text="Drift Threshold (0.10)",
                     annotation_position="top right",
                 )
-                st.plotly_chart(fig_ks, use_container_width=True)
+                st.plotly_chart(fig_ks, width="stretch")
 
                 selected_feat = st.selectbox("Select a feature to compare means", list(features_dict.keys()))
                 feat_stats = features_dict[selected_feat]
@@ -311,7 +311,7 @@ with tab4:
                     title=f"Baseline Mean vs Live Target Mean: {selected_feat}",
                     color_discrete_map={"Baseline (Training)": "#1f77b4", "Live Stream (Target)": "#ff7f0e"},
                 )
-                st.plotly_chart(fig_means, use_container_width=True)
+                st.plotly_chart(fig_means, width="stretch")
             else:
                 st.warning("No feature metrics returned in the drift report.")
         else:
@@ -355,11 +355,11 @@ with tab3:
             st.markdown("#### 💡 Quick Search Ideas")
             col_b1, col_b2, col_b3 = st.columns(3)
             quick_query = None
-            if col_b1.button("🎄 Cozy Winter Gifts", use_container_width=True):
+            if col_b1.button("🎄 Cozy Winter Gifts", width="stretch"):
                 quick_query = "I need a warm and cozy holiday gift for a winter evening under £25."
-            if col_b2.button("☕ Vintage Kitchenware", use_container_width=True):
+            if col_b2.button("☕ Vintage Kitchenware", width="stretch"):
                 quick_query = "Show me vintage retro kitchenware, tea sets, and cute dining accessories."
-            if col_b3.button("🎉 Party & Bunting", use_container_width=True):
+            if col_b3.button("🎉 Party & Bunting", width="stretch"):
                 quick_query = "What do you have for party decorations, garlands, and festive celebrations?"
 
     # Initialize chat history
