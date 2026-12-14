@@ -385,13 +385,10 @@ with tab3:
                 quick_query = "Show me vintage retro kitchenware, tea sets, and cute dining accessories."
             if col_b3.button("🎉 Party & Bunting", width="stretch"):
                 quick_query = "What do you have for party decorations, garlands, and festive celebrations?"
-            if st.button(
-                "🗑️ Clear Chat",
-                width="stretch",
-                disabled=not st.session_state["advisor_chat_history"],
-            ):
-                st.session_state["advisor_chat_history"] = []
-                st.rerun()
+            if len(st.session_state["advisor_chat_history"]) > 0:
+                if st.button("🗑️ Clear Chat", width="stretch"):
+                    st.session_state["advisor_chat_history"] = []
+                    st.rerun()
 
     chat_container = st.container(height=480)
 
