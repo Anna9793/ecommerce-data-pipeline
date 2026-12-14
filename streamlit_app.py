@@ -22,19 +22,30 @@ def load_churn_population_predictions() -> pd.DataFrame:
     return get_churn_population_predictions()
 
 
-def _run_customer_lookup(endpoint: str, payload: dict, state_key: str) -> None:
+def _api_request(
+    method: str,
+    endpoint: str,
+    payload: dict | None = None,
+    timeout: int = 30,
+) -> dict | None:
     try:
-        response = requests.post(f"{API_URL}{endpoint}", json=payload, timeout=30)
+        response = requests.request(method, f"{API_URL}{endpoint}", json=payload, timeout=timeout)
     except Exception as e:
         st.error(f"❌ Connection error: {str(e)}")
-        return
+        return None
 
     if response.status_code != 200:
-        st.error(f"❌ Prediction failed ({response.status_code}): {response.text[:500]}")
-        return
+        st.error(f"❌ Request failed ({response.status_code}): {response.text[:500]}")
+        return None
 
-    st.session_state[state_key] = response.json()
-    st.rerun()
+    return response.json()
+
+
+def _run_customer_lookup(endpoint: str, payload: dict, state_key: str) -> None:
+    data = _api_request("POST", endpoint, payload=payload)
+    if data is not None:
+        st.session_state[state_key] = data
+        st.rerun()
 
 
 def _render_advisor_response(data: dict) -> None:
@@ -237,72 +248,64 @@ with tab4:
     st.write("This panel tracks statistical drift between the original training baseline and live streamed customer metrics in BigQuery using the Kolmogorov-Smirnov (K-S) test.")
 
     # Trigger GET /monitoring/drift
-    try:
-        drift_resp = requests.get(f"{API_URL}/monitoring/drift", timeout=30)
-        if drift_resp.status_code == 200:
-            drift_data = drift_resp.json()
-            
-            # 1. Overall Health Badge
-            drift_detected = drift_data.get("drift_detected", False)
-            if drift_detected:
-                st.error("🔴 **DATA DRIFT DETECTED: Retraining Required!**")
-                st.info("ℹ️ Automated retraining is handled by `drift-monitor-job` (or via CLI `scripts/train_on_vertex.py`).")
-            else:
-                st.success("🟢 **SYSTEM STATUS HEALTHY: No Significant Drift Detected**")
+    drift_data = _api_request("GET", "/monitoring/drift")
+    if drift_data:
+        # 1. Overall Health Badge
+        drift_detected = drift_data.get("drift_detected", False)
+        if drift_detected:
+            st.error("🔴 **DATA DRIFT DETECTED: Retraining Required!**")
+            st.info("ℹ️ Automated retraining is handled by `drift-monitor-job` (or via CLI `scripts/train_on_vertex.py`).")
+        else:
+            st.success("🟢 **SYSTEM STATUS HEALTHY: No Significant Drift Detected**")
 
-            col_m1, col_m2 = st.columns(2)
-            with col_m1:
-                st.metric("Baseline Samples", drift_data.get("baseline_samples", 0))
-            with col_m2:
-                st.metric("Live Target Samples", drift_data.get("target_samples", 0))
+        col_m1, col_m2 = st.columns(2)
+        with col_m1:
+            st.metric("Baseline Samples", drift_data.get("baseline_samples", 0))
+        with col_m2:
+            st.metric("Live Target Samples", drift_data.get("target_samples", 0))
+
+        st.divider()
+
+        # 2. Features metrics table
+        st.subheader("📊 Feature Drift Summary Table")
+        features_dict = drift_data.get("features", {})
+
+        if features_dict:
+            table_rows = []
+            for feat, stats in features_dict.items():
+                table_rows.append({
+                    "Feature": feat,
+                    "K-S Statistic": round(stats["ks_statistic"], 4),
+                    "p-value": f"{stats['p_value']:.4e}" if stats['p_value'] < 0.0001 else round(stats['p_value'], 4),
+                    "Baseline Mean": round(stats["baseline_mean"], 2),
+                    "Target Mean": round(stats["target_mean"], 2),
+                    "Status": "🔴 DRIFTED" if stats["drifted"] else "🟢 Healthy"
+                })
+            summary_df = pd.DataFrame(table_rows)
+            st.dataframe(summary_df, width="stretch")
 
             st.divider()
 
-            # 2. Features metrics table
-            st.subheader("📊 Feature Drift Summary Table")
-            features_dict = drift_data.get("features", {})
-            
-            if features_dict:
-                table_rows = []
-                for feat, stats in features_dict.items():
-                    table_rows.append({
-                        "Feature": feat,
-                        "K-S Statistic": round(stats["ks_statistic"], 4),
-                        "p-value": f"{stats['p_value']:.4e}" if stats['p_value'] < 0.0001 else round(stats['p_value'], 4),
-                        "Baseline Mean": round(stats["baseline_mean"], 2),
-                        "Target Mean": round(stats["target_mean"], 2),
-                        "Status": "🔴 DRIFTED" if stats["drifted"] else "🟢 Healthy"
-                    })
-                summary_df = pd.DataFrame(table_rows)
-                st.dataframe(summary_df, width="stretch")
-
-                st.divider()
-
-                # 3. K-S Statistic visualization
-                st.subheader("📊 Feature Drift Visualization")
-                fig_ks = px.bar(
-                    summary_df,
-                    x="Feature",
-                    y="K-S Statistic",
-                    color="Status",
-                    title="Kolmogorov-Smirnov (K-S) Statistic by Feature",
-                    color_discrete_map={"🔴 DRIFTED": "#d62728", "🟢 Healthy": "#2ca02c"},
-                )
-                fig_ks.add_hline(
-                    y=0.10,
-                    line_dash="dash",
-                    line_color="red",
-                    annotation_text="Drift Threshold (0.10)",
-                    annotation_position="top right",
-                )
-                st.plotly_chart(fig_ks, width="stretch")
-            else:
-                st.warning("No feature metrics returned in the drift report.")
+            # 3. K-S Statistic visualization
+            st.subheader("📊 Feature Drift Visualization")
+            fig_ks = px.bar(
+                summary_df,
+                x="Feature",
+                y="K-S Statistic",
+                color="Status",
+                title="Kolmogorov-Smirnov (K-S) Statistic by Feature",
+                color_discrete_map={"🔴 DRIFTED": "#d62728", "🟢 Healthy": "#2ca02c"},
+            )
+            fig_ks.add_hline(
+                y=0.10,
+                line_dash="dash",
+                line_color="red",
+                annotation_text="Drift Threshold (0.10)",
+                annotation_position="top right",
+            )
+            st.plotly_chart(fig_ks, width="stretch")
         else:
-            st.error(f"Failed to fetch drift report: status {drift_resp.status_code}")
-            st.code(drift_resp.text)
-    except Exception as e:
-        st.error(f"Error fetching drift report from API: {str(e)}")
+            st.warning("No feature metrics returned in the drift report.")
 
 
 # TAB 3: PRODUCT ADVISOR CHATBOT (RAG + PGVECTOR)
@@ -371,19 +374,12 @@ with tab3:
         # Query RAG Advisor Endpoint
         with st.chat_message("assistant"):
             with st.spinner(f"Searching {store_title} catalog and generating recommendations with Gemini..."):
-                try:
-                    payload = {
-                        "query": active_prompt,
-                        "budget_max": float(budget_max) if budget_max else None,
-                        "top_k": int(top_k_val)
-                    }
-                    resp = requests.post(f"{API_URL}/rag/advisor", json=payload, timeout=60)
-                    if resp.status_code == 200:
-                        data = resp.json()
-                        st.session_state["advisor_chat_history"].append({"role": "assistant", "content": data})
-                        _render_advisor_response(data)
-                    else:
-                        st.error(f"Failed to fetch product advice: {resp.status_code}")
-                        st.code(resp.text)
-                except Exception as e:
-                    st.error(f"Error communicating with RAG Advisor API: {str(e)}")
+                payload = {
+                    "query": active_prompt,
+                    "budget_max": float(budget_max) if budget_max else None,
+                    "top_k": int(top_k_val)
+                }
+                data = _api_request("POST", "/rag/advisor", payload=payload, timeout=60)
+                if data:
+                    st.session_state["advisor_chat_history"].append({"role": "assistant", "content": data})
+                    _render_advisor_response(data)
