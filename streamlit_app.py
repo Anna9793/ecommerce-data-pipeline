@@ -278,8 +278,8 @@ with tab4:
 
                 st.divider()
 
-                # 3. K-S Statistic & Baseline vs Live Target Mean visualizations
-                st.subheader("📊 Feature Drift Visualizations")
+                # 3. K-S Statistic visualization
+                st.subheader("📊 Feature Drift Visualization")
                 fig_ks = px.bar(
                     summary_df,
                     x="Feature",
@@ -296,22 +296,6 @@ with tab4:
                     annotation_position="top right",
                 )
                 st.plotly_chart(fig_ks, width="stretch")
-
-                selected_feat = st.selectbox("Select a feature to compare means", list(features_dict.keys()))
-                feat_stats = features_dict[selected_feat]
-                means_df = pd.DataFrame([
-                    {"Dataset": "Baseline (Training)", "Mean": feat_stats["baseline_mean"]},
-                    {"Dataset": "Live Stream (Target)", "Mean": feat_stats["target_mean"]},
-                ])
-                fig_means = px.bar(
-                    means_df,
-                    x="Dataset",
-                    y="Mean",
-                    color="Dataset",
-                    title=f"Baseline Mean vs Live Target Mean: {selected_feat}",
-                    color_discrete_map={"Baseline (Training)": "#1f77b4", "Live Stream (Target)": "#ff7f0e"},
-                )
-                st.plotly_chart(fig_means, width="stretch")
             else:
                 st.warning("No feature metrics returned in the drift report.")
         else:
