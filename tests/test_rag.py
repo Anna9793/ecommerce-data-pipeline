@@ -5,6 +5,14 @@ from app.main import app
 
 client = TestClient(app)
 
+
+@pytest.fixture(autouse=True)
+def clear_advisor_service_cache():
+    from app.rag_service import get_advisor_service
+    get_advisor_service.cache_clear()
+    yield
+    get_advisor_service.cache_clear()
+
 @patch("app.rag_service.ProductAdvisorService")
 def test_rag_advisor_endpoint(mock_service_class):
     mock_instance = mock_service_class.return_value

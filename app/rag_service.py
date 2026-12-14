@@ -1,6 +1,7 @@
 import os
 import json
 import logging
+from functools import lru_cache
 from typing import Optional, List
 import vertexai
 from vertexai.language_models import TextEmbeddingModel, TextEmbeddingInput
@@ -20,6 +21,7 @@ SYSTEM_INSTRUCTION = (
     f"You are a personal shopper for {STORE_NAME}, a {STORE_DESCRIPTION}. "
     "Recommend the retrieved catalog candidates based on the customer's query and budget. "
     "When conversation_history is provided, use it to understand follow-up requests naturally. "
+    "All catalog prices are in British Pounds (GBP, £) — always format prices with £, never $. "
     "If the customer asks for items the store does not sell, politely explain our specialty "
     "and recommend the closest matches from the provided candidates. "
     "Only reference stock_code values present in the provided candidates."
@@ -148,3 +150,8 @@ class ProductAdvisorService:
             }
         except Exception as e:
             raise RuntimeError(f"Vertex AI Gemini advisor failed: {e}") from e
+
+
+@lru_cache(maxsize=1)
+def get_advisor_service() -> ProductAdvisorService:
+    return ProductAdvisorService()

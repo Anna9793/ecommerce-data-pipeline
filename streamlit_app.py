@@ -22,6 +22,13 @@ def load_churn_population_predictions() -> pd.DataFrame:
     return get_churn_population_predictions()
 
 
+@st.cache_data(ttl=60)
+def load_drift_report() -> dict:
+    response = requests.get(f"{API_URL}/monitoring/drift", timeout=30)
+    response.raise_for_status()
+    return response.json()
+
+
 def _api_request(
     method: str,
     endpoint: str,
@@ -271,8 +278,12 @@ with tab4:
     st.subheader("📈 Real-time Feature Drift Monitoring")
     st.write("This panel tracks statistical drift between the original training baseline and live streamed customer metrics in BigQuery using the Kolmogorov-Smirnov (K-S) test.")
 
-    # Trigger GET /monitoring/drift
-    drift_data = _api_request("GET", "/monitoring/drift")
+    # Trigger GET /monitoring/drift (cached 60s to avoid blocking other tabs on every rerun)
+    try:
+        drift_data = load_drift_report()
+    except Exception as e:
+        st.error(f"❌ Failed to load drift report: {str(e)}")
+        drift_data = None
     if drift_data:
         # 1. Overall Health Badge
         drift_detected = drift_data.get("drift_detected", False)
@@ -380,7 +391,7 @@ with tab3:
                 st.session_state["advisor_chat_history"] = []
                 st.rerun()
 
-    chat_container = st.container()
+    chat_container = st.container(height=480)
 
     # Display past messages
     with chat_container:
@@ -392,7 +403,7 @@ with tab3:
                     _render_advisor_response(msg["content"])
 
     # User chat input
-    user_input = st.chat_input(f"Ask for product advice at {store_title}...")
+    user_input = st.chat_input(f"Ask for product advice at {store_title}...", key="advisor_chat_input")
     active_prompt = quick_query or user_input
 
     if active_prompt:
@@ -409,7 +420,7 @@ with tab3:
                         "top_k": int(top_k_val),
                         "history": history_payload,
                     }
-                    data = _api_request("POST", "/rag/advisor", payload=payload, timeout=60)
+                    data = _api_request("POST", "/rag/advisor", payload=payload, timeout=90)
                     if data:
                         st.session_state["advisor_chat_history"].append({"role": "user", "content": active_prompt})
                         st.session_state["advisor_chat_history"].append({"role": "assistant", "content": data})

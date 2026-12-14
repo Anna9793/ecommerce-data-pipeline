@@ -225,8 +225,8 @@ def predict_churn_endpoint(request: ChurnPredictionRequest, background_tasks: Ba
 
 @app.post("/rag/advisor", response_model=ProductAdvisorResponse)
 def product_advisor_endpoint(request: ProductAdvisorRequest):
-    from app.rag_service import ProductAdvisorService
-    advisor_service = ProductAdvisorService()
+    from app.rag_service import get_advisor_service
+    advisor_service = get_advisor_service()
     return advisor_service.advise(
         query_text=request.query,
         budget_max=request.budget_max,
