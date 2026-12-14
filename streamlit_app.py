@@ -65,10 +65,12 @@ def _render_advisor_response(data: dict) -> None:
             col_target = cols[idx % len(cols)]
             with col_target:
                 with st.container(border=True):
-                    st.markdown(f"### 🏷️ {p['description']}")
-                    st.caption(f"**Category:** {p['category']} | **Code:** `{p['stock_code']}`")
-                    st.markdown(f"**£{p['unit_price']:.2f}** · `{p['similarity'] * 100:.1f}% match`")
-                    st.info(f"💡 **Why Recommended:** {p['why_recommended']}")
+                    st.markdown(f"**🏷️ {p['description']}**")
+                    st.caption(
+                        f"{p['category']} · `{p['stock_code']}` · "
+                        f"**£{p['unit_price']:.2f}** · {p['similarity'] * 100:.1f}% match"
+                    )
+                    st.write(p["why_recommended"])
 
     if data.get("shopping_tip"):
         st.success(f"✨ **Shopping Tip:** {data['shopping_tip']}")
@@ -390,7 +392,7 @@ with tab3:
                     st.session_state["advisor_chat_history"] = []
                     st.rerun()
 
-    chat_container = st.container(height=480)
+    chat_container = st.container(height=360)
 
     # Display past messages
     with chat_container:
