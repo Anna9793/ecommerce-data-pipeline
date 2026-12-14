@@ -20,7 +20,8 @@ STORE_DESCRIPTION = "specialized boutique gift, vintage tea sets, home decor, am
 SYSTEM_INSTRUCTION = (
     f"You are a personal shopper for {STORE_NAME}, a {STORE_DESCRIPTION}. "
     "Recommend the retrieved catalog candidates based on the customer's query and budget. "
-    "When conversation_history is provided, use it to understand follow-up requests naturally. "
+    "When conversation_history is provided, use it to understand follow-up requests naturally, "
+    "but focus on the latest customer_query if the customer switched topics instead of combining unrelated prior topics. "
     "All catalog prices are in British Pounds (GBP, £) — always format prices with £, never $. "
     "If the customer asks for items the store does not sell, politely explain our specialty "
     "and recommend the closest matches from the provided candidates. "
@@ -28,21 +29,12 @@ SYSTEM_INSTRUCTION = (
 )
 
 
-def _build_retrieval_query(query_text: str, history: Optional[list[dict]]) -> str:
-    """Appends recent user turns to keep follow-up vector searches grounded."""
-    if not history:
-        return query_text
-    recent_user_turns = [m["content"] for m in history if m.get("role") == "user"][-2:]
-    if not recent_user_turns:
-        return query_text
-    return " | ".join(recent_user_turns + [query_text])
-
-
 class ProductAdvisorService:
     def __init__(self):
         self.project_id = os.getenv("GCP_PROJECT", "anna-ml-pipeline")
         self.embedding_model = None
         self.gemini_model = None
+        self.rewriter_model = None
 
         if os.getenv("USE_BIGQUERY", "false").lower() == "true":
             vertexai.init(project=self.project_id, location="us-central1")
@@ -52,6 +44,35 @@ class ProductAdvisorService:
                 "gemini-4-carbon",
                 system_instruction=SYSTEM_INSTRUCTION,
             )
+            self.rewriter_model = GenerativeModel("gemini-4-carbon")
+
+    def _rewrite_retrieval_query(self, query_text: str, history: Optional[list[dict]]) -> str:
+        """Uses Gemini to rewrite follow-up turns into a standalone search query (0 ms extra on turn 1)."""
+        if not history:
+            return query_text
+        if not self.rewriter_model:
+            raise RuntimeError(
+                "ProductAdvisorService requires cloud mode (USE_BIGQUERY=true) "
+                "with Vertex AI Gemini initialized."
+            )
+
+        prompt = (
+            "Rewrite the customer's latest message into a short, standalone product search query "
+            "using the conversation history. If the customer switched to a new topic, ignore earlier topics. "
+            "Return ONLY the search query text, nothing else.\n\n"
+            f"History: {json.dumps(history[-6:])}\n"
+            f"Latest message: {query_text}"
+        )
+        try:
+            response = self.rewriter_model.generate_content(
+                prompt,
+                generation_config=GenerationConfig(temperature=0.0, max_output_tokens=60),
+            )
+            rewritten = (response.text or "").strip()
+            logger.info("Rewritten retrieval query: %r -> %r", query_text, rewritten or query_text)
+            return rewritten or query_text
+        except Exception as e:
+            raise RuntimeError(f"Vertex AI query rewrite failed: {e}") from e
 
     def get_query_embedding(self, query_text: str) -> List[float]:
         """Generates a 768-dimensional embedding for user query using Vertex AI text-embedding-004."""
@@ -90,7 +111,7 @@ class ProductAdvisorService:
                 "with Vertex AI Gemini initialized."
             )
 
-        retrieval_query = _build_retrieval_query(query_text, history)
+        retrieval_query = self._rewrite_retrieval_query(query_text, history)
         retrieved_products = self.search_products(retrieval_query, budget_max=budget_max, top_k=top_k)
         logger.info(
             "RAG retrieval returned %d candidates (budget_max=%s)",

@@ -255,12 +255,16 @@ def test_product_advisor_service_uses_history_for_retrieval_and_prompt(
         }
     ]
     mock_embed_model.return_value.get_embeddings.return_value = [MagicMock(values=[0.1] * 768)]
-    mock_response = mock_gen_model.return_value.generate_content.return_value
-    mock_response.text = (
+
+    advisor_model = MagicMock()
+    advisor_model.generate_content.return_value.text = (
         '{"intro_message": "These fit your lower budget.", '
         '"recommendations": [{"stock_code": "22423", "why_recommended": "Matches your vintage tea theme."}], '
         '"shopping_tip": "Great for afternoon tea."}'
     )
+    rewriter_model = MagicMock()
+    rewriter_model.generate_content.return_value.text = "vintage tea sets under 15"
+    mock_gen_model.side_effect = [advisor_model, rewriter_model]
 
     from app.rag_service import ProductAdvisorService
     service = ProductAdvisorService()
@@ -271,8 +275,33 @@ def test_product_advisor_service_uses_history_for_retrieval_and_prompt(
     advice = service.advise("something cheaper", budget_max=15.0, top_k=2, history=history)
 
     assert advice["user_query"] == "something cheaper"
+    rewrite_prompt = rewriter_model.generate_content.call_args[0][0]
+    assert "vintage tea sets" in rewrite_prompt
+    assert "Latest message: something cheaper" in rewrite_prompt
+
     embed_call_inputs = mock_embed_model.return_value.get_embeddings.call_args[0][0]
-    assert "vintage tea sets | something cheaper" in embed_call_inputs[0].text
-    sent_prompt = mock_gen_model.return_value.generate_content.call_args[0][0]
+    assert embed_call_inputs[0].text == "vintage tea sets under 15"
+
+    sent_prompt = advisor_model.generate_content.call_args[0][0]
     assert '"conversation_history"' in sent_prompt
     assert '"vintage tea sets"' in sent_prompt
+
+
+@patch("app.rag_service.vertexai.init")
+@patch("app.rag_service.TextEmbeddingModel.from_pretrained")
+@patch("app.rag_service.GenerativeModel")
+def test_product_advisor_query_rewrite_fail_fast(
+    mock_gen_model, mock_embed_model, mock_vertex, monkeypatch
+):
+    monkeypatch.setenv("USE_BIGQUERY", "true")
+    advisor_model = MagicMock()
+    rewriter_model = MagicMock()
+    rewriter_model.generate_content.side_effect = Exception("Vertex AI timeout")
+    mock_gen_model.side_effect = [advisor_model, rewriter_model]
+
+    from app.rag_service import ProductAdvisorService
+    service = ProductAdvisorService()
+    history = [{"role": "user", "content": "kitchen gifts"}]
+
+    with pytest.raises(RuntimeError, match="Vertex AI query rewrite failed"):
+        service.advise("party decorations", history=history)
