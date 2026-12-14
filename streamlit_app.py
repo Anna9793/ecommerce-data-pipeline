@@ -65,7 +65,7 @@ def _render_advisor_response(data: dict) -> None:
             col_target = cols[idx % len(cols)]
             with col_target:
                 with st.container(border=True):
-                    st.markdown(f"**🏷️ {p['description']}**")
+                    st.markdown(f"🏷️ **{p['description'].strip()}**")
                     st.caption(
                         f"{p['category']} · `{p['stock_code']}` · "
                         f"**£{p['unit_price']:.2f}** · {p['similarity'] * 100:.1f}% match"
@@ -365,9 +365,9 @@ with tab3:
         * 🧸 **Kids & Novelty Toys**: Playful gifts, wooden toys, vintage pencil sets, children's novelties.
         """)
 
-    # Top search controls
-    col_filters, col_presets = st.columns([1, 2])
-    with col_filters:
+    col_controls, col_chat = st.columns([1, 2.5])
+
+    with col_controls:
         with st.container(border=True):
             st.markdown("#### 🎯 Search Constraints")
             use_budget = st.toggle("Apply Maximum Budget", value=True)
@@ -376,53 +376,52 @@ with tab3:
                 budget_max = st.slider("Max Budget (£)", min_value=5.0, max_value=100.0, value=25.0, step=5.0)
             top_k_val = st.selectbox("Products to Retrieve", [2, 3, 4, 6], index=2)
 
-    with col_presets:
         with st.container(border=True):
             st.markdown("#### 💡 Quick Search Ideas")
-            col_b1, col_b2, col_b3 = st.columns(3)
             quick_query = None
-            if col_b1.button("🎄 Cozy Winter Gifts", width="stretch"):
+            if st.button("🎄 Cozy Winter Gifts", width="stretch"):
                 quick_query = "I need a warm and cozy holiday gift for a winter evening."
-            if col_b2.button("☕ Vintage Kitchenware", width="stretch"):
+            if st.button("☕ Vintage Kitchenware", width="stretch"):
                 quick_query = "Show me vintage retro kitchenware, tea sets, and cute dining accessories."
-            if col_b3.button("🎉 Party & Bunting", width="stretch"):
+            if st.button("🎉 Party & Bunting", width="stretch"):
                 quick_query = "What do you have for party decorations, garlands, and festive celebrations?"
             if len(st.session_state["advisor_chat_history"]) > 0:
                 if st.button("🗑️ Clear Chat", width="stretch"):
                     st.session_state["advisor_chat_history"] = []
                     st.rerun()
 
-    chat_container = st.container(height=360)
+    with col_chat:
+        chat_container = st.container(height=400)
 
-    # Display past messages
-    with chat_container:
-        for msg in st.session_state["advisor_chat_history"]:
-            with st.chat_message(msg["role"]):
-                if msg["role"] == "user":
-                    st.write(msg["content"])
-                else:
-                    _render_advisor_response(msg["content"])
-
-    # User chat input
-    user_input = st.chat_input(f"Ask for product advice at {store_title}...", key="advisor_chat_input")
-    active_prompt = quick_query or user_input
-
-    if active_prompt:
-        history_payload = _serialize_chat_history(st.session_state["advisor_chat_history"])
+        # Display past messages
         with chat_container:
-            with st.chat_message("user"):
-                st.write(active_prompt)
+            for msg in st.session_state["advisor_chat_history"]:
+                with st.chat_message(msg["role"]):
+                    if msg["role"] == "user":
+                        st.write(msg["content"])
+                    else:
+                        _render_advisor_response(msg["content"])
 
-            with st.chat_message("assistant"):
-                with st.spinner(f"Searching {store_title} catalog and generating recommendations with Gemini..."):
-                    payload = {
-                        "query": active_prompt,
-                        "budget_max": float(budget_max) if budget_max else None,
-                        "top_k": int(top_k_val),
-                        "history": history_payload,
-                    }
-                    data = _api_request("POST", "/rag/advisor", payload=payload, timeout=90)
-                    if data:
-                        st.session_state["advisor_chat_history"].append({"role": "user", "content": active_prompt})
-                        st.session_state["advisor_chat_history"].append({"role": "assistant", "content": data})
-                        _render_advisor_response(data)
+        # User chat input
+        user_input = st.chat_input(f"Ask for product advice at {store_title}...", key="advisor_chat_input")
+        active_prompt = quick_query or user_input
+
+        if active_prompt:
+            history_payload = _serialize_chat_history(st.session_state["advisor_chat_history"])
+            with chat_container:
+                with st.chat_message("user"):
+                    st.write(active_prompt)
+
+                with st.chat_message("assistant"):
+                    with st.spinner(f"Searching {store_title} catalog and generating recommendations with Gemini..."):
+                        payload = {
+                            "query": active_prompt,
+                            "budget_max": float(budget_max) if budget_max else None,
+                            "top_k": int(top_k_val),
+                            "history": history_payload,
+                        }
+                        data = _api_request("POST", "/rag/advisor", payload=payload, timeout=90)
+                        if data:
+                            st.session_state["advisor_chat_history"].append({"role": "user", "content": active_prompt})
+                            st.session_state["advisor_chat_history"].append({"role": "assistant", "content": data})
+                            _render_advisor_response(data)
