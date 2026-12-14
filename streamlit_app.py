@@ -60,11 +60,32 @@ def _render_advisor_response(data: dict) -> None:
                 with st.container(border=True):
                     st.markdown(f"### 🏷️ {p['description']}")
                     st.caption(f"**Category:** {p['category']} | **Code:** `{p['stock_code']}`")
-                    st.metric("Price", f"£{p['unit_price']:.2f}", delta=f"{p['similarity'] * 100:.1f}% Match")
+                    st.markdown(f"**£{p['unit_price']:.2f}** · `{p['similarity'] * 100:.1f}% match`")
                     st.info(f"💡 **Why Recommended:** {p['why_recommended']}")
 
     if data.get("shopping_tip"):
         st.success(f"✨ **Shopping Tip:** {data['shopping_tip']}")
+
+
+def _serialize_chat_history(history: list[dict], max_messages: int = 6) -> list[dict]:
+    serialized = []
+    for msg in history[-max_messages:]:
+        if msg["role"] == "user":
+            serialized.append({"role": "user", "content": str(msg["content"])})
+        else:
+            data = msg["content"]
+            parts = []
+            if data.get("intro_message"):
+                parts.append(data["intro_message"])
+            recs = data.get("recommendations", [])
+            if recs:
+                items = ", ".join(f"{p['description']} (£{p['unit_price']:.2f})" for p in recs)
+                parts.append(f"Recommended: {items}")
+            serialized.append({
+                "role": "assistant",
+                "content": " ".join(parts) or "Provided product recommendations.",
+            })
+    return serialized
 
 
 # Initialize Session States
@@ -73,6 +94,9 @@ if "last_clustering_prediction" not in st.session_state:
 
 if "last_churn_prediction" not in st.session_state:
     st.session_state["last_churn_prediction"] = None
+
+if "advisor_chat_history" not in st.session_state:
+    st.session_state["advisor_chat_history"] = []
 
 # Title
 st.set_page_config(page_title="E-commerce ML Dashboard", layout="wide")
@@ -314,8 +338,8 @@ with tab3:
     st.subheader(f"🛍️ Product Advisor Chatbot — {store_title}")
     st.write(f"Ask natural questions about **{store_title}**. The assistant searches catalog vector embeddings with real-time budget filtering and uses **Gemini** for personalized recommendations.")
 
-    # Dynamic Store Departments Directory
-    with st.expander(f"🏪 **Explore {store_title} Departments & Catalog Specialties**", expanded=True):
+    # Store Departments Directory
+    with st.expander(f"🏪 **Explore {store_title} Departments & Catalog Specialties**", expanded=False):
         st.markdown("""
         Our boutique catalog features curated lifestyle, home styling, and gift collections:
         * 🏠 **Home Decor & Lighting**: Hanging lanterns, romantic T-light holders, wall clocks, ambient candles, decorative mirrors.
@@ -343,43 +367,50 @@ with tab3:
             col_b1, col_b2, col_b3 = st.columns(3)
             quick_query = None
             if col_b1.button("🎄 Cozy Winter Gifts", width="stretch"):
-                quick_query = "I need a warm and cozy holiday gift for a winter evening under £25."
+                quick_query = "I need a warm and cozy holiday gift for a winter evening."
             if col_b2.button("☕ Vintage Kitchenware", width="stretch"):
                 quick_query = "Show me vintage retro kitchenware, tea sets, and cute dining accessories."
             if col_b3.button("🎉 Party & Bunting", width="stretch"):
                 quick_query = "What do you have for party decorations, garlands, and festive celebrations?"
+            if st.button(
+                "🗑️ Clear Chat",
+                width="stretch",
+                disabled=not st.session_state["advisor_chat_history"],
+            ):
+                st.session_state["advisor_chat_history"] = []
+                st.rerun()
 
-    # Initialize chat history
-    if "advisor_chat_history" not in st.session_state:
-        st.session_state["advisor_chat_history"] = []
+    chat_container = st.container()
 
     # Display past messages
-    for msg in st.session_state["advisor_chat_history"]:
-        with st.chat_message(msg["role"]):
-            if msg["role"] == "user":
-                st.write(msg["content"])
-            else:
-                _render_advisor_response(msg["content"])
+    with chat_container:
+        for msg in st.session_state["advisor_chat_history"]:
+            with st.chat_message(msg["role"]):
+                if msg["role"] == "user":
+                    st.write(msg["content"])
+                else:
+                    _render_advisor_response(msg["content"])
 
     # User chat input
     user_input = st.chat_input(f"Ask for product advice at {store_title}...")
     active_prompt = quick_query or user_input
 
     if active_prompt:
-        # Append and display user message
-        st.session_state["advisor_chat_history"].append({"role": "user", "content": active_prompt})
-        with st.chat_message("user"):
-            st.write(active_prompt)
+        history_payload = _serialize_chat_history(st.session_state["advisor_chat_history"])
+        with chat_container:
+            with st.chat_message("user"):
+                st.write(active_prompt)
 
-        # Query RAG Advisor Endpoint
-        with st.chat_message("assistant"):
-            with st.spinner(f"Searching {store_title} catalog and generating recommendations with Gemini..."):
-                payload = {
-                    "query": active_prompt,
-                    "budget_max": float(budget_max) if budget_max else None,
-                    "top_k": int(top_k_val)
-                }
-                data = _api_request("POST", "/rag/advisor", payload=payload, timeout=60)
-                if data:
-                    st.session_state["advisor_chat_history"].append({"role": "assistant", "content": data})
-                    _render_advisor_response(data)
+            with st.chat_message("assistant"):
+                with st.spinner(f"Searching {store_title} catalog and generating recommendations with Gemini..."):
+                    payload = {
+                        "query": active_prompt,
+                        "budget_max": float(budget_max) if budget_max else None,
+                        "top_k": int(top_k_val),
+                        "history": history_payload,
+                    }
+                    data = _api_request("POST", "/rag/advisor", payload=payload, timeout=60)
+                    if data:
+                        st.session_state["advisor_chat_history"].append({"role": "user", "content": active_prompt})
+                        st.session_state["advisor_chat_history"].append({"role": "assistant", "content": data})
+                        _render_advisor_response(data)

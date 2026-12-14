@@ -19,10 +19,21 @@ STORE_DESCRIPTION = "specialized boutique gift, vintage tea sets, home decor, am
 SYSTEM_INSTRUCTION = (
     f"You are a personal shopper for {STORE_NAME}, a {STORE_DESCRIPTION}. "
     "Recommend the retrieved catalog candidates based on the customer's query and budget. "
+    "When conversation_history is provided, use it to understand follow-up requests naturally. "
     "If the customer asks for items the store does not sell, politely explain our specialty "
     "and recommend the closest matches from the provided candidates. "
     "Only reference stock_code values present in the provided candidates."
 )
+
+
+def _build_retrieval_query(query_text: str, history: Optional[list[dict]]) -> str:
+    """Appends recent user turns to keep follow-up vector searches grounded."""
+    if not history:
+        return query_text
+    recent_user_turns = [m["content"] for m in history if m.get("role") == "user"][-2:]
+    if not recent_user_turns:
+        return query_text
+    return " | ".join(recent_user_turns + [query_text])
 
 
 class ProductAdvisorService:
@@ -59,7 +70,13 @@ class ProductAdvisorService:
         query_vector = self.get_query_embedding(query_text)
         return search_product_catalog_pgvector(query_vector, budget_max=budget_max, top_k=top_k) or []
 
-    def advise(self, query_text: str, budget_max: Optional[float] = None, top_k: int = 4) -> dict:
+    def advise(
+        self,
+        query_text: str,
+        budget_max: Optional[float] = None,
+        top_k: int = 4,
+        history: Optional[list[dict]] = None,
+    ) -> dict:
         """
         Executes full RAG workflow for GiftShop UK:
         1. Retrieval: Vector search & catalog filtering
@@ -71,7 +88,8 @@ class ProductAdvisorService:
                 "with Vertex AI Gemini initialized."
             )
 
-        retrieved_products = self.search_products(query_text, budget_max=budget_max, top_k=top_k)
+        retrieval_query = _build_retrieval_query(query_text, history)
+        retrieved_products = self.search_products(retrieval_query, budget_max=budget_max, top_k=top_k)
         logger.info(
             "RAG retrieval returned %d candidates (budget_max=%s)",
             len(retrieved_products),
@@ -89,6 +107,7 @@ class ProductAdvisorService:
         prompt_payload = {
             "customer_query": query_text,
             "budget_max": budget_max,
+            "conversation_history": (history or [])[-6:],
             "candidates": retrieved_products,
         }
 

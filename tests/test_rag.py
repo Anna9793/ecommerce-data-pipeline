@@ -190,7 +190,81 @@ def test_product_advisor_advise_gemini_fail_fast(mock_search, mock_gen_model, mo
     {"query": "tea set", "top_k": 0},
     {"query": "tea set", "top_k": 50},
     {"query": "tea set", "top_k": None},
+    {"query": "tea set", "history": [{"role": "system", "content": "hack"}]},
 ])
 def test_rag_advisor_rejects_invalid_request(payload):
     response = client.post("/rag/advisor", json=payload)
     assert response.status_code == 422
+
+
+@patch("app.rag_service.ProductAdvisorService")
+def test_rag_advisor_forwards_history(mock_service_class):
+    mock_instance = mock_service_class.return_value
+    mock_instance.advise.return_value = {
+        "user_query": "something cheaper",
+        "budget_applied": 15.0,
+        "intro_message": "Here are more affordable options.",
+        "recommendations": [],
+        "shopping_tip": "Compare sizes before ordering.",
+    }
+    history = [
+        {"role": "user", "content": "vintage tea sets"},
+        {"role": "assistant", "content": "Recommended: REGENCY TEACUP (£4.95)"},
+    ]
+
+    response = client.post("/rag/advisor", json={
+        "query": "something cheaper",
+        "budget_max": 15.0,
+        "top_k": 4,
+        "history": history,
+    })
+
+    assert response.status_code == 200
+    mock_instance.advise.assert_called_once_with(
+        query_text="something cheaper",
+        budget_max=15.0,
+        top_k=4,
+        history=history,
+    )
+
+
+@patch("app.rag_service.vertexai.init")
+@patch("app.rag_service.TextEmbeddingModel.from_pretrained")
+@patch("app.rag_service.GenerativeModel")
+@patch("app.rag_service.search_product_catalog_pgvector")
+def test_product_advisor_service_uses_history_for_retrieval_and_prompt(
+    mock_search, mock_gen_model, mock_embed_model, mock_vertex, monkeypatch
+):
+    monkeypatch.setenv("USE_BIGQUERY", "true")
+    mock_search.return_value = [
+        {
+            "stock_code": "22423",
+            "description": "REGENCY CAKESTAND 3 TIER",
+            "category": "Kitchen",
+            "unit_price": 12.75,
+            "document_text": "Product: REGENCY CAKESTAND 3 TIER",
+            "similarity": 0.89,
+        }
+    ]
+    mock_embed_model.return_value.get_embeddings.return_value = [MagicMock(values=[0.1] * 768)]
+    mock_response = mock_gen_model.return_value.generate_content.return_value
+    mock_response.text = (
+        '{"intro_message": "These fit your lower budget.", '
+        '"recommendations": [{"stock_code": "22423", "why_recommended": "Matches your vintage tea theme."}], '
+        '"shopping_tip": "Great for afternoon tea."}'
+    )
+
+    from app.rag_service import ProductAdvisorService
+    service = ProductAdvisorService()
+    history = [
+        {"role": "user", "content": "vintage tea sets"},
+        {"role": "assistant", "content": "Recommended: TEAPOT (£25.00)"},
+    ]
+    advice = service.advise("something cheaper", budget_max=15.0, top_k=2, history=history)
+
+    assert advice["user_query"] == "something cheaper"
+    embed_call_inputs = mock_embed_model.return_value.get_embeddings.call_args[0][0]
+    assert "vintage tea sets | something cheaper" in embed_call_inputs[0].text
+    sent_prompt = mock_gen_model.return_value.generate_content.call_args[0][0]
+    assert '"conversation_history"' in sent_prompt
+    assert '"vintage tea sets"' in sent_prompt

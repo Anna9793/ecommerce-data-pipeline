@@ -1,3 +1,4 @@
+from typing import Literal
 from pydantic import BaseModel, Field
 
 class ClusterFeatures(BaseModel):
@@ -40,10 +41,19 @@ class ChurnPredictionResponse(BaseModel):
     is_churn: int = Field(description="Binary churn prediction (0 = active, 1 = churn)")
     threshold_applied: float = Field(0.40, description="Decision threshold applied for churn classification")
 
+class ChatMessage(BaseModel):
+    role: Literal["user", "assistant"]
+    content: str = Field(min_length=1)
+
 class ProductAdvisorRequest(BaseModel):
     query: str = Field(min_length=1, description="Customer natural language search query")
     budget_max: float | None = Field(None, gt=0.0, description="Optional maximum price filter")
     top_k: int = Field(4, ge=1, le=20, description="Number of products to retrieve")
+    history: list[ChatMessage] = Field(
+        default_factory=list,
+        max_length=20,
+        description="Recent conversation turns for multi-turn context",
+    )
 
 class ProductJustification(BaseModel):
     stock_code: str = Field(description="Product SKU code from the provided candidates")
