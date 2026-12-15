@@ -60,9 +60,15 @@ class ProductJustification(BaseModel):
     why_recommended: str = Field(description="1-2 sentences explaining why this matches the user's request")
 
 class AdvisorLLMOutput(BaseModel):
-    intro_message: str = Field(description="Warm, helpful 1-2 sentence assistant opening")
-    recommendations: list[ProductJustification] = Field(description="Justifications for the matching candidate products")
-    shopping_tip: str = Field(description="A helpful styling, gifting, or shopping tip")
+    intro_message: str = Field(description="Natural, conversational reply to the customer")
+    recommendations: list[ProductJustification] = Field(
+        default_factory=list,
+        description="Justifications for the matching candidate products",
+    )
+    shopping_tip: str = Field(
+        default="",
+        description="Optional short styling or gifting tip; return an empty string unless it adds genuine value",
+    )
 
 class RecommendedProduct(BaseModel):
     stock_code: str = Field(description="Product SKU code")
@@ -75,7 +81,7 @@ class RecommendedProduct(BaseModel):
 class ProductAdvisorResponse(BaseModel):
     user_query: str = Field(description="Original user search request")
     budget_applied: float | None = Field(default=None, description="Max budget constraint if applied, or None if not specified")
-    intro_message: str = Field(description="Warm, helpful 1-2 sentence assistant opening")
+    intro_message: str = Field(description="Natural, conversational reply to the customer")
     recommendations: list[RecommendedProduct] = Field(description="List of top matching products with justifications")
-    shopping_tip: str = Field(description="A helpful styling, gifting, or shopping tip")
+    shopping_tip: str | None = Field(default=None, description="Optional helpful styling, gifting, or shopping tip")
 

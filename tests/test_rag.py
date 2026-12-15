@@ -70,12 +70,34 @@ def test_search_product_catalog_pgvector(mock_get_conn):
     assert results[0]["similarity"] == 0.9123
     assert mock_cursor.execute.called
 
+def _make_tool_call_response(query: str, budget_max: float | None = None):
+    call = MagicMock()
+    call.name = "search_product_catalog"
+    call.args = {"query": query} if budget_max is None else {"query": query, "budget_max": budget_max}
+    candidate = MagicMock()
+    candidate.function_calls = [call]
+    candidate.content = MagicMock()
+    response = MagicMock()
+    response.candidates = [candidate]
+    return response
+
+
+def _make_text_response(text: str):
+    candidate = MagicMock()
+    candidate.function_calls = []
+    response = MagicMock()
+    response.candidates = [candidate]
+    response.text = text
+    return response
+
+
 @patch("app.rag_service.vertexai.init")
 @patch("app.rag_service.TextEmbeddingModel.from_pretrained")
 @patch("app.rag_service.GenerativeModel")
 @patch("app.rag_service.search_product_catalog_pgvector")
 def test_product_advisor_service_advise(mock_search, mock_gen_model, mock_embed_model, mock_vertex, monkeypatch):
     monkeypatch.setenv("USE_BIGQUERY", "true")
+    mock_embed_model.return_value.get_embeddings.return_value = [MagicMock(values=[0.1] * 768)]
     mock_search.return_value = [
         {
             "stock_code": "47566",
@@ -87,9 +109,9 @@ def test_product_advisor_service_advise(mock_search, mock_gen_model, mock_embed_
         }
     ]
     
-    mock_model_instance = mock_gen_model.return_value
-    mock_response = mock_model_instance.generate_content.return_value
-    mock_response.text = (
+    first_resp = _make_tool_call_response("party decor", budget_max=10.0)
+    second_resp = MagicMock()
+    second_resp.text = (
         '{"intro_message": "Here are festive decor picks!", '
         '"recommendations": ['
         '{"stock_code": "47566", "why_recommended": "Vibrant party bunting adds instant festive energy."}, '
@@ -97,6 +119,8 @@ def test_product_advisor_service_advise(mock_search, mock_gen_model, mock_embed_
         '], '
         '"shopping_tip": "Hang above the dessert table!"}'
     )
+    mock_model_instance = mock_gen_model.return_value
+    mock_model_instance.generate_content.side_effect = [first_resp, second_resp]
     
     from app.rag_service import ProductAdvisorService
     service = ProductAdvisorService()
@@ -114,10 +138,34 @@ def test_product_advisor_service_advise(mock_search, mock_gen_model, mock_embed_
         "similarity": 0.88,
         "why_recommended": "Vibrant party bunting adds instant festive energy.",
     }
-    assert "shopping_tip" in advice
-    sent_prompt = mock_model_instance.generate_content.call_args[0][0]
-    assert '"customer_query": "party decor"' in sent_prompt
-    assert '"document_text": "Product: ..."' in sent_prompt
+    assert advice["shopping_tip"] == "Hang above the dessert table!"
+    assert mock_model_instance.generate_content.call_count == 2
+    assert mock_search.called
+
+
+@patch("app.rag_service.vertexai.init")
+@patch("app.rag_service.TextEmbeddingModel.from_pretrained")
+@patch("app.rag_service.GenerativeModel")
+@patch("app.rag_service.search_product_catalog_pgvector")
+def test_product_advisor_service_chat_without_tool_call(
+    mock_search, mock_gen_model, mock_embed_model, mock_vertex, monkeypatch
+):
+    monkeypatch.setenv("USE_BIGQUERY", "true")
+    mock_model_instance = mock_gen_model.return_value
+    mock_model_instance.generate_content.return_value = _make_text_response(
+        "You're welcome! Let me know if you'd like more gift ideas."
+    )
+
+    from app.rag_service import ProductAdvisorService
+    service = ProductAdvisorService()
+    advice = service.advise("thanks!")
+
+    assert advice["user_query"] == "thanks!"
+    assert advice["intro_message"] == "You're welcome! Let me know if you'd like more gift ideas."
+    assert advice["recommendations"] == []
+    assert advice["shopping_tip"] is None
+    assert mock_model_instance.generate_content.call_count == 1
+    assert not mock_search.called
 
 def test_product_advisor_search_fail_fast_without_embedding_model():
     from app.rag_service import ProductAdvisorService
@@ -156,6 +204,8 @@ def test_product_advisor_advise_fail_fast_when_offline():
 @patch("app.rag_service.search_product_catalog_pgvector")
 def test_product_advisor_advise_empty_search_skips_gemini(mock_search, mock_gen_model, mock_embed_model, mock_vertex, monkeypatch):
     monkeypatch.setenv("USE_BIGQUERY", "true")
+    mock_embed_model.return_value.get_embeddings.return_value = [MagicMock(values=[0.1] * 768)]
+    mock_gen_model.return_value.generate_content.return_value = _make_tool_call_response("nonexistent item", budget_max=1.0)
     mock_search.return_value = []
 
     from app.rag_service import ProductAdvisorService
@@ -163,7 +213,7 @@ def test_product_advisor_advise_empty_search_skips_gemini(mock_search, mock_gen_
     advice = service.advise("nonexistent item", budget_max=1.0)
 
     assert advice["recommendations"] == []
-    assert not mock_gen_model.return_value.generate_content.called
+    assert mock_gen_model.return_value.generate_content.call_count == 1
 
 
 @patch("app.rag_service.vertexai.init")
@@ -172,16 +222,6 @@ def test_product_advisor_advise_empty_search_skips_gemini(mock_search, mock_gen_
 @patch("app.rag_service.search_product_catalog_pgvector")
 def test_product_advisor_advise_gemini_fail_fast(mock_search, mock_gen_model, mock_embed_model, mock_vertex, monkeypatch):
     monkeypatch.setenv("USE_BIGQUERY", "true")
-    mock_search.return_value = [
-        {
-            "stock_code": "47566",
-            "description": "PARTY BUNTING",
-            "category": "Party & Celebration",
-            "unit_price": 4.95,
-            "document_text": "Product: ...",
-            "similarity": 0.88,
-        }
-    ]
     mock_gen_model.return_value.generate_content.side_effect = Exception("Gemini quota exceeded")
 
     from app.rag_service import ProductAdvisorService
@@ -256,15 +296,15 @@ def test_product_advisor_service_uses_history_for_retrieval_and_prompt(
     ]
     mock_embed_model.return_value.get_embeddings.return_value = [MagicMock(values=[0.1] * 768)]
 
-    advisor_model = MagicMock()
-    advisor_model.generate_content.return_value.text = (
+    first_resp = _make_tool_call_response("vintage tea sets", budget_max=15.0)
+    second_resp = MagicMock()
+    second_resp.text = (
         '{"intro_message": "These fit your lower budget.", '
         '"recommendations": [{"stock_code": "22423", "why_recommended": "Matches your vintage tea theme."}], '
-        '"shopping_tip": "Great for afternoon tea."}'
+        '"shopping_tip": ""}'
     )
-    rewriter_model = MagicMock()
-    rewriter_model.generate_content.return_value.text = "vintage tea sets under 15"
-    mock_gen_model.side_effect = [advisor_model, rewriter_model]
+    advisor_model = mock_gen_model.return_value
+    advisor_model.generate_content.side_effect = [first_resp, second_resp]
 
     from app.rag_service import ProductAdvisorService
     service = ProductAdvisorService()
@@ -275,33 +315,12 @@ def test_product_advisor_service_uses_history_for_retrieval_and_prompt(
     advice = service.advise("something cheaper", budget_max=15.0, top_k=2, history=history)
 
     assert advice["user_query"] == "something cheaper"
-    rewrite_prompt = rewriter_model.generate_content.call_args[0][0]
-    assert "vintage tea sets" in rewrite_prompt
-    assert "Latest message: something cheaper" in rewrite_prompt
+    assert advice["shopping_tip"] is None
+    first_contents = advisor_model.generate_content.call_args_list[0][0][0]
+    assert [c.role for c in first_contents] == ["user", "model", "user"]
+    assert first_contents[0].parts[0].text == "vintage tea sets"
+    assert "something cheaper" in first_contents[2].parts[0].text
 
     embed_call_inputs = mock_embed_model.return_value.get_embeddings.call_args[0][0]
-    assert embed_call_inputs[0].text == "vintage tea sets under 15"
-
-    sent_prompt = advisor_model.generate_content.call_args[0][0]
-    assert '"conversation_history"' in sent_prompt
-    assert '"vintage tea sets"' in sent_prompt
-
-
-@patch("app.rag_service.vertexai.init")
-@patch("app.rag_service.TextEmbeddingModel.from_pretrained")
-@patch("app.rag_service.GenerativeModel")
-def test_product_advisor_query_rewrite_fail_fast(
-    mock_gen_model, mock_embed_model, mock_vertex, monkeypatch
-):
-    monkeypatch.setenv("USE_BIGQUERY", "true")
-    advisor_model = MagicMock()
-    rewriter_model = MagicMock()
-    rewriter_model.generate_content.side_effect = Exception("Vertex AI timeout")
-    mock_gen_model.side_effect = [advisor_model, rewriter_model]
-
-    from app.rag_service import ProductAdvisorService
-    service = ProductAdvisorService()
-    history = [{"role": "user", "content": "kitchen gifts"}]
-
-    with pytest.raises(RuntimeError, match="Vertex AI query rewrite failed"):
-        service.advise("party decorations", history=history)
+    assert embed_call_inputs[0].text == "vintage tea sets"
+    mock_search.assert_called_once_with([0.1] * 768, budget_max=15.0, top_k=2)

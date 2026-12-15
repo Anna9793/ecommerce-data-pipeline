@@ -5,7 +5,15 @@ from functools import lru_cache
 from typing import Optional, List
 import vertexai
 from vertexai.language_models import TextEmbeddingModel, TextEmbeddingInput
-from vertexai.generative_models import GenerativeModel, GenerationConfig
+from vertexai.generative_models import (
+    GenerativeModel,
+    GenerationConfig,
+    Tool,
+    FunctionDeclaration,
+    ToolConfig,
+    Content,
+    Part,
+)
 from app.db_postgres import search_product_catalog_pgvector
 from app.schemas import AdvisorLLMOutput
 
@@ -18,15 +26,62 @@ logger = logging.getLogger(__name__)
 STORE_NAME = "GiftShop UK Boutique"
 STORE_DESCRIPTION = "specialized boutique gift, vintage tea sets, home decor, ambient lighting, and holiday lifestyle shop"
 SYSTEM_INSTRUCTION = (
-    f"You are a personal shopper for {STORE_NAME}, a {STORE_DESCRIPTION}. "
-    "Recommend the retrieved catalog candidates based on the customer's query and budget. "
-    "When conversation_history is provided, use it to understand follow-up requests naturally, "
-    "but focus on the latest customer_query if the customer switched topics instead of combining unrelated prior topics. "
+    f"You are a friendly personal shopper for {STORE_NAME}, a {STORE_DESCRIPTION}. "
+    "You have access to the `search_product_catalog` tool to search our catalog. "
+    "Call `search_product_catalog` ONLY when the customer wants to discover, browse, or search for products, "
+    "or asks for cheaper/alternative product options (translate follow-ups into a clean standalone query). "
+    "For greetings, thanks, general questions, or follow-ups about products already shown in the conversation, "
+    "respond naturally in plain text without calling `search_product_catalog`. "
     "All catalog prices are in British Pounds (GBP, £) — always format prices with £, never $. "
-    "If the customer asks for items the store does not sell, politely explain our specialty "
-    "and recommend the closest matches from the provided candidates. "
-    "Only reference stock_code values present in the provided candidates."
+    "When returning product recommendations, only reference stock_code values present in the tool results, "
+    "focus on the customer's latest topic, and leave `shopping_tip` empty unless it adds genuine value."
 )
+
+SEARCH_CATALOG_DECLARATION = FunctionDeclaration(
+    name="search_product_catalog",
+    description="Search the GiftShop UK product catalog using semantic vector search and optional budget limit.",
+    parameters={
+        "type": "object",
+        "properties": {
+            "query": {
+                "type": "string",
+                "description": "Clean standalone product search query representing what the customer wants right now.",
+            },
+            "budget_max": {
+                "type": "number",
+                "description": "Optional maximum unit price in GBP (£).",
+            },
+        },
+        "required": ["query"],
+    },
+)
+CATALOG_SEARCH_TOOL = Tool(function_declarations=[SEARCH_CATALOG_DECLARATION])
+
+
+def _build_contents(
+    query_text: str,
+    budget_max: Optional[float],
+    history: Optional[list[dict]],
+) -> list[Content]:
+    """Converts chat history and current turn into Vertex AI Content objects."""
+    contents: list[Content] = []
+    for msg in (history or [])[-6:]:
+        role = "model" if msg.get("role") == "assistant" else "user"
+        contents.append(Content(role=role, parts=[Part.from_text(str(msg["content"]))]))
+
+    user_message = query_text
+    if budget_max is not None:
+        user_message = f"{query_text}\n[Active max budget filter: £{budget_max:.2f}]"
+    contents.append(Content(role="user", parts=[Part.from_text(user_message)]))
+    return contents
+
+
+def _extract_first_function_call(response):
+    candidates = getattr(response, "candidates", None) or []
+    if not candidates:
+        return None
+    function_calls = getattr(candidates[0], "function_calls", None) or []
+    return function_calls[0] if function_calls else None
 
 
 class ProductAdvisorService:
@@ -34,7 +89,6 @@ class ProductAdvisorService:
         self.project_id = os.getenv("GCP_PROJECT", "anna-ml-pipeline")
         self.embedding_model = None
         self.gemini_model = None
-        self.rewriter_model = None
 
         if os.getenv("USE_BIGQUERY", "false").lower() == "true":
             vertexai.init(project=self.project_id, location="us-central1")
@@ -44,35 +98,6 @@ class ProductAdvisorService:
                 "gemini-4-carbon",
                 system_instruction=SYSTEM_INSTRUCTION,
             )
-            self.rewriter_model = GenerativeModel("gemini-4-carbon")
-
-    def _rewrite_retrieval_query(self, query_text: str, history: Optional[list[dict]]) -> str:
-        """Uses Gemini to rewrite follow-up turns into a standalone search query (0 ms extra on turn 1)."""
-        if not history:
-            return query_text
-        if not self.rewriter_model:
-            raise RuntimeError(
-                "ProductAdvisorService requires cloud mode (USE_BIGQUERY=true) "
-                "with Vertex AI Gemini initialized."
-            )
-
-        prompt = (
-            "Rewrite the customer's latest message into a short, standalone product search query "
-            "using the conversation history. If the customer switched to a new topic, ignore earlier topics. "
-            "Return ONLY the search query text, nothing else.\n\n"
-            f"History: {json.dumps(history[-6:])}\n"
-            f"Latest message: {query_text}"
-        )
-        try:
-            response = self.rewriter_model.generate_content(
-                prompt,
-                generation_config=GenerationConfig(temperature=0.0, max_output_tokens=60),
-            )
-            rewritten = (response.text or "").strip()
-            logger.info("Rewritten retrieval query: %r -> %r", query_text, rewritten or query_text)
-            return rewritten or query_text
-        except Exception as e:
-            raise RuntimeError(f"Vertex AI query rewrite failed: {e}") from e
 
     def get_query_embedding(self, query_text: str) -> List[float]:
         """Generates a 768-dimensional embedding for user query using Vertex AI text-embedding-004."""
@@ -101,9 +126,9 @@ class ProductAdvisorService:
         history: Optional[list[dict]] = None,
     ) -> dict:
         """
-        Executes full RAG workflow for GiftShop UK:
-        1. Retrieval: Vector search & catalog filtering
-        2. Reasoning: Gemini generates personalized justifications per product
+        Executes conversational Agentic RAG using Gemini Function Calling:
+        1. Gemini decides whether to reply directly or invoke `search_product_catalog`.
+        2. When invoked, executes pgvector retrieval and returns structured recommendations.
         """
         if not self.gemini_model:
             raise RuntimeError(
@@ -111,43 +136,76 @@ class ProductAdvisorService:
                 "with Vertex AI Gemini initialized."
             )
 
-        retrieval_query = self._rewrite_retrieval_query(query_text, history)
-        retrieved_products = self.search_products(retrieval_query, budget_max=budget_max, top_k=top_k)
+        contents = _build_contents(query_text, budget_max, history)
+
+        try:
+            first_response = self.gemini_model.generate_content(
+                contents,
+                tools=[CATALOG_SEARCH_TOOL],
+            )
+        except Exception as e:
+            raise RuntimeError(f"Vertex AI Gemini advisor failed: {e}") from e
+
+        call = _extract_first_function_call(first_response)
+        if call is None:
+            return {
+                "user_query": query_text,
+                "budget_applied": budget_max,
+                "intro_message": (first_response.text or "").strip(),
+                "recommendations": [],
+                "shopping_tip": None,
+            }
+
+        args = dict(call.args or {})
+        search_query = str(args.get("query") or query_text).strip()
+        effective_budget = float(args["budget_max"]) if args.get("budget_max") is not None else budget_max
+        logger.info("Gemini called %s(query=%r, budget_max=%s)", call.name, search_query, effective_budget)
+
+        retrieved_products = self.search_products(search_query, budget_max=effective_budget, top_k=top_k)
         logger.info(
             "RAG retrieval returned %d candidates (budget_max=%s)",
             len(retrieved_products),
-            budget_max,
+            effective_budget,
         )
         if not retrieved_products:
             return {
                 "user_query": query_text,
-                "budget_applied": budget_max,
+                "budget_applied": effective_budget,
                 "intro_message": f"No matching products were found in {STORE_NAME} for \"{query_text}\".",
                 "recommendations": [],
                 "shopping_tip": "Try broadening your search terms or increasing your budget limit.",
             }
-        
-        prompt_payload = {
-            "customer_query": query_text,
-            "budget_max": budget_max,
-            "conversation_history": (history or [])[-6:],
-            "candidates": retrieved_products,
-        }
+
+        follow_up_contents = [
+            *contents,
+            first_response.candidates[0].content,
+            Content(
+                role="user",
+                parts=[Part.from_function_response(name=call.name, response={"products": retrieved_products})],
+            ),
+        ]
 
         try:
+            no_more_tools = ToolConfig(
+                function_calling_config=ToolConfig.FunctionCallingConfig(
+                    mode=ToolConfig.FunctionCallingConfig.Mode.NONE
+                )
+            )
             config = GenerationConfig(
                 response_mime_type="application/json",
                 response_schema=AdvisorLLMOutput.model_json_schema(),
             )
-            response = self.gemini_model.generate_content(
-                json.dumps(prompt_payload, indent=2),
+            second_response = self.gemini_model.generate_content(
+                follow_up_contents,
+                tools=[CATALOG_SEARCH_TOOL],
+                tool_config=no_more_tools,
                 generation_config=config,
             )
-            data = json.loads(response.text)
+            data = json.loads(second_response.text)
 
             justifications = {
                 item["stock_code"]: item["why_recommended"]
-                for item in data["recommendations"]
+                for item in data.get("recommendations", [])
             }
             recs = [
                 {
@@ -161,13 +219,14 @@ class ProductAdvisorService:
                 for p in retrieved_products
                 if p["stock_code"] in justifications
             ]
+            tip = (data.get("shopping_tip") or "").strip() or None
 
             return {
                 "user_query": query_text,
-                "budget_applied": budget_max,
+                "budget_applied": effective_budget,
                 "intro_message": data["intro_message"],
                 "recommendations": recs,
-                "shopping_tip": data["shopping_tip"],
+                "shopping_tip": tip,
             }
         except Exception as e:
             raise RuntimeError(f"Vertex AI Gemini advisor failed: {e}") from e
