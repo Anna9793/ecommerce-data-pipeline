@@ -76,7 +76,7 @@ def _render_advisor_response(data: dict) -> None:
         st.success(f"✨ **Shopping Tip:** {data['shopping_tip']}")
 
 
-def _serialize_chat_history(history: list[dict], max_messages: int = 6) -> list[dict]:
+def _serialize_chat_history(history: list[dict], max_messages: int = 20) -> list[dict]:
     serialized = []
     for msg in history[-max_messages:]:
         if msg["role"] == "user":

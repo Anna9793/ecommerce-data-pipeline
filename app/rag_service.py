@@ -65,7 +65,7 @@ def _build_contents(
 ) -> list[Content]:
     """Converts chat history and current turn into Vertex AI Content objects."""
     contents: list[Content] = []
-    for msg in (history or [])[-6:]:
+    for msg in (history or [])[-20:]:
         role = "model" if msg.get("role") == "assistant" else "user"
         contents.append(Content(role=role, parts=[Part.from_text(str(msg["content"]))]))
 
