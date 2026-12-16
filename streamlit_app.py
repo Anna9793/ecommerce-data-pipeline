@@ -92,10 +92,9 @@ def _serialize_chat_history(history: list[dict], max_messages: int = 20) -> list
                 parts.append(f"Recommended: {items}")
             if data.get("shopping_tip"):
                 parts.append(f"Tip: {data['shopping_tip']}")
-            serialized.append({
-                "role": "assistant",
-                "content": " ".join(parts) or "Provided product recommendations.",
-            })
+            content = " ".join(parts).strip()
+            if content:
+                serialized.append({"role": "assistant", "content": content})
     return serialized
 
 
