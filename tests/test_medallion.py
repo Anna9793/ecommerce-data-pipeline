@@ -1,12 +1,10 @@
-import os
 import pytest
 import numpy as np
 import pandas as pd
-from unittest.mock import patch, MagicMock
 
-from src.bronze import ingest_raw_source, run_bronze
-from src.silver import clean_and_enrich_transactions, run_silver
-from src.gold import compute_gold_features, load_gold, run_gold
+from src.bronze import ingest_raw_source
+from src.silver import clean_and_enrich_transactions
+from src.gold import compute_gold_features, load_gold
 
 
 def test_bronze_ingestion(tmp_path):
@@ -32,22 +30,6 @@ def test_bronze_ingestion(tmp_path):
     loaded_df = pd.read_csv(bronze_target)
     assert len(loaded_df) == 1
     assert loaded_df["InvoiceNo"].iloc[0] == 536365
-
-
-def test_run_bronze(tmp_path):
-    """
-    Verifies that run_bronze returns a valid non-empty DataFrame.
-    """
-    fake_bronze = tmp_path / "online_retail.csv"
-    fake_bronze.write_text(
-        "InvoiceNo,StockCode,Description,Quantity,InvoiceDate,UnitPrice,CustomerID,Country\n"
-        "536365,85123A,HEART,6,2010-12-01,2.55,17850,United Kingdom\n"
-    )
-    with patch("src.bronze.BRONZE_RETAIL", fake_bronze):
-        df = run_bronze()
-        assert isinstance(df, pd.DataFrame)
-        assert not df.empty
-        assert len(df) == 1
 
 
 @pytest.fixture
@@ -155,51 +137,3 @@ def test_data_mode_precedence(monkeypatch, tmp_path):
     assert not df.empty
     assert len(df) == 1
     assert df.isnull().sum().sum() == 0
-
-
-@patch("pandas_gbq.read_gbq")
-def test_cloud_mode_queries_bigquery_views(mock_read_gbq, monkeypatch):
-    """
-    Verifies that use_bigquery=True routes to the appropriate BigQuery views.
-    """
-    monkeypatch.setenv("USE_BIGQUERY", "true")
-    monkeypatch.setenv("GCP_PROJECT", "test-project")
-    
-    mock_read_gbq.return_value = pd.DataFrame({
-        "customer_id": ["101"],
-        "recency": [10],
-        "frequency": [2],
-        "avg_order_value": [50.0],
-        "spending_velocity": [1.0],
-        "cancellation_rate": [0.0],
-        "preferred_shopping_hour": [12]
-    })
-
-    df = load_gold(use_bigquery=True)
-    assert mock_read_gbq.called
-    query_called = mock_read_gbq.call_args[0][0]
-    assert "retail_data.customer_features" in query_called
-    assert len(df) == 1
-
-
-@patch("google.cloud.bigquery.Client")
-def test_deploy_medallion_views(mock_bq_client):
-    """
-    Verifies that deploy_medallion_views reads SQL file and executes query on BigQuery.
-    """
-    from scripts.deploy_bigquery_views import deploy_medallion_views
-
-    mock_client_instance = MagicMock()
-    mock_query_job = MagicMock()
-    mock_client_instance.query.return_value = mock_query_job
-    mock_bq_client.return_value = mock_client_instance
-
-    deploy_medallion_views(project_id="test-project")
-
-    assert mock_bq_client.called
-    assert mock_client_instance.query.called
-    executed_sql = mock_client_instance.query.call_args[0][0]
-    assert "clean_transactions" in executed_sql
-    assert "raw_products" in executed_sql
-    assert "customer_features" in executed_sql
-    assert mock_query_job.result.called

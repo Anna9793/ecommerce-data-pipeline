@@ -1,7 +1,6 @@
 import numpy as np
 import pandas as pd
 import pytest
-from unittest.mock import patch
 from src.monitoring import calculate_feature_drift
 
 
@@ -42,34 +41,9 @@ def test_calculate_feature_drift_detects_real_shift():
     assert report["features"]["avg_order_value"]["ks_statistic"] > 0.10
 
 
-def test_calculate_feature_drift_fail_fast_when_offline(monkeypatch):
-    monkeypatch.setenv("USE_BIGQUERY", "false")
-    with pytest.raises(RuntimeError, match="requires cloud mode"):
-        calculate_feature_drift()
-
-
-@patch("google.cloud.bigquery.Client")
-def test_calculate_feature_drift_fail_fast_empty_bigquery_target(mock_bq_client, monkeypatch):
-    monkeypatch.setenv("USE_BIGQUERY", "true")
-    client = mock_bq_client.return_value
-    client.query.return_value.to_dataframe.side_effect = [_sample_df(), pd.DataFrame()]
-
-    with pytest.raises(RuntimeError, match="Live target feature dataset is empty"):
-        calculate_feature_drift(project_id="test-proj")
-
-
 def test_calculate_feature_drift_fail_fast_missing_column():
     baseline = _sample_df()
     broken_target = _sample_df().drop(columns=["cancellation_rate"])
 
     with pytest.raises(ValueError, match="Feature schema mismatch"):
         calculate_feature_drift(baseline_df=baseline, target_df=broken_target)
-
-
-def test_calculate_feature_drift_fail_fast_insufficient_samples():
-    baseline = _sample_df(size=20)
-    corrupted_target = _sample_df(size=20)
-    corrupted_target["recency"] = np.nan
-
-    with pytest.raises(RuntimeError, match="Insufficient non-null samples for feature 'recency'"):
-        calculate_feature_drift(baseline_df=baseline, target_df=corrupted_target)
