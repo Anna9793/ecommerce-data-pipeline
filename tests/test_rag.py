@@ -324,3 +324,26 @@ def test_product_advisor_service_uses_history_for_retrieval_and_prompt(
     embed_call_inputs = mock_embed_model.return_value.get_embeddings.call_args[0][0]
     assert embed_call_inputs[0].text == "vintage tea sets"
     mock_search.assert_called_once_with([0.1] * 768, budget_max=15.0, top_k=2)
+
+
+@patch("app.rag_service.vertexai.init")
+@patch("app.rag_service.TextEmbeddingModel.from_pretrained")
+@patch("app.rag_service.GenerativeModel")
+def test_product_advisor_tool_call_missing_query_fail_fast(
+    mock_gen_model, mock_embed_model, mock_vertex, monkeypatch
+):
+    monkeypatch.setenv("USE_BIGQUERY", "true")
+    call = MagicMock()
+    call.name = "search_product_catalog"
+    call.args = {}
+    candidate = MagicMock()
+    candidate.function_calls = [call]
+    response = MagicMock()
+    response.candidates = [candidate]
+    mock_gen_model.return_value.generate_content.return_value = response
+
+    from app.rag_service import ProductAdvisorService
+    service = ProductAdvisorService()
+
+    with pytest.raises(RuntimeError, match="without a non-empty 'query' argument"):
+        service.advise("tea sets")

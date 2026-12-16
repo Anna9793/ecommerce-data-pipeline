@@ -157,7 +157,10 @@ class ProductAdvisorService:
             }
 
         args = dict(call.args or {})
-        search_query = str(args.get("query") or query_text).strip()
+        raw_query = args.get("query")
+        if not isinstance(raw_query, str) or not raw_query.strip():
+            raise RuntimeError("Gemini invoked search_product_catalog without a non-empty 'query' argument.")
+        search_query = raw_query.strip()
         effective_budget = float(args["budget_max"]) if args.get("budget_max") is not None else budget_max
         logger.info("Gemini called %s(query=%r, budget_max=%s)", call.name, search_query, effective_budget)
 
