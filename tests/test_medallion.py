@@ -1,4 +1,3 @@
-import pytest
 import numpy as np
 import pandas as pd
 
@@ -32,9 +31,11 @@ def test_bronze_ingestion(tmp_path):
     assert loaded_df["InvoiceNo"].iloc[0] == 536365
 
 
-@pytest.fixture
-def sample_raw_data():
-    return pd.DataFrame({
+def test_silver_cleaning_and_enrichment():
+    """
+    Verifies that Silver layer performs atomic cleaning, typing, and transactional enrichment.
+    """
+    sample_raw_data = pd.DataFrame({
         "InvoiceNo":   ["536365", "536365", "536366", "C536367", "536368", "536369", "536370", "536371"],
         "StockCode":   ["85123A", "85123A", "71053",  "84406B",  "22752",  "21730",  "22633",  "22632"],
         "Description": ["HEART",  "HEART",  "LANTERN", "COAT",    "SHOES",  "DOLL",   "BAG",    "BOTTLE"],
@@ -44,12 +45,6 @@ def sample_raw_data():
         "CustomerID":  [17850.0,  17850.0,  np.nan,    17850.0,   13047.0,  12583.0,  15100.0,  np.nan],
         "Country":     ["United Kingdom"] * 8
     })
-
-
-def test_silver_cleaning_and_enrichment(sample_raw_data):
-    """
-    Verifies that Silver layer performs atomic cleaning, typing, and transactional enrichment.
-    """
     silver = clean_and_enrich_transactions(sample_raw_data)
 
     # 1. Column standardization and types
