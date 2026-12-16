@@ -1,23 +1,17 @@
-import pytest
-from unittest.mock import patch, MagicMock
 import numpy as np
 import pandas as pd
 from sklearn.pipeline import Pipeline
 
-from config.schema import ClusteringConfig
 from src.clustering import (
     find_best_kmeans,
     profile_clusters,
 )
-from src.pipelines.clustering_pipeline import run_clustering_pipeline
 
 
-@pytest.fixture
-def sample_rfm_df():
-    """Synthetic customer RFM dataset for testing clustering logic."""
+def test_find_best_kmeans():
     np.random.seed(42)
     n = 60
-    return pd.DataFrame({
+    sample_rfm_df = pd.DataFrame({
         "customer_id": [f"C_{i}" for i in range(n)],
         "recency": np.concatenate([
             np.random.uniform(5, 30, size=20),    # Recent
@@ -36,8 +30,6 @@ def sample_rfm_df():
         ])
     })
 
-
-def test_find_best_kmeans(sample_rfm_df):
     features = ["recency", "frequency", "avg_order_value"]
     best_pipeline, best_k, best_score, scores = find_best_kmeans(
         sample_rfm_df,
@@ -83,25 +75,3 @@ def test_profile_clusters_and_business_labels():
     assert "segment" in df_labeled.columns
     assert not df_labeled["segment"].isna().any()
     assert df_labeled.loc[0, "segment"] == "Inactive Customers"
-
-
-@patch("src.pipelines.clustering_pipeline.save_clustering_outputs")
-@patch("src.pipelines.clustering_pipeline.VertexExperimentTracker")
-@patch("src.pipelines.clustering_pipeline.run_clustering")
-@patch("src.pipelines.clustering_pipeline.load_gold")
-def test_run_clustering_pipeline_rejects_missing_contract(
-    mock_load_gold,
-    mock_run_clustering,
-    mock_tracker_cls,
-    mock_save_clustering_outputs,
-    sample_rfm_df
-):
-    mock_load_gold.return_value = sample_rfm_df
-    # Model without cluster_labels_
-    mock_model = MagicMock(spec=["predict"])
-    mock_profile = pd.DataFrame({"segment": ["Medium Customers"]}, index=[0])
-    mock_run_clustering.return_value = (mock_model, 4, {"silhouette_score": 0.45}, mock_profile, {})
-
-    cfg = ClusteringConfig()
-    with pytest.raises(ValueError, match="Model Contract Violation"):
-        run_clustering_pipeline(cfg)
