@@ -53,11 +53,8 @@ def test_silver_cleaning_and_enrichment(sample_raw_data):
     silver = clean_and_enrich_transactions(sample_raw_data)
 
     # 1. Column standardization and types
-    assert "invoice_no" in silver.columns
-    assert "customer_id" in silver.columns
-    assert "order_value" in silver.columns
-    assert "invoice_year" in silver.columns
-    assert "invoice_hour" in silver.columns
+    expected_cols = {"invoice_no", "customer_id", "order_value", "invoice_year", "invoice_hour"}
+    assert expected_cols.issubset(silver.columns)
     assert pd.api.types.is_datetime64_any_dtype(silver["invoice_date"])
 
     # 2. Excluded rows:
