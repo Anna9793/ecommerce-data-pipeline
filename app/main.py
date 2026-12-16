@@ -3,7 +3,7 @@ import uuid
 import time
 import logging
 from contextlib import asynccontextmanager
-from fastapi import BackgroundTasks, FastAPI, HTTPException, Request
+from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 
 from pydantic import ValidationError
@@ -114,19 +114,37 @@ async def global_exception_handler(request: Request, exc: Exception):
 # Health & Machine Learning Inference Endpoints
 # ==============================================================================
 
+def get_feature_store():
+    from app.db_postgres import get_online_features
+    return get_online_features
+
+
+def get_advisor_dependency():
+    from app.rag_service import get_advisor_service
+    return get_advisor_service()
+
+
+def get_drift_calculator():
+    from src.monitoring import calculate_feature_drift
+    return calculate_feature_drift
+
+
 @app.get("/")
 def health_check():
     return {"status": "healthy"}
 
 
 @app.post("/predict/clustering", response_model=ClusterPredictionResponse, tags=["Inference"])
-def predict_clustering_endpoint(request: ClusterPredictionRequest, background_tasks: BackgroundTasks):
+def predict_clustering_endpoint(
+    request: ClusterPredictionRequest,
+    background_tasks: BackgroundTasks,
+    fetch_online_features=Depends(get_feature_store),
+):
     customer_id = request.customer_id
     
     # 1. Resolve raw data: Online Feature Store lookup vs Direct inputs
     if customer_id:
-        from app.db_postgres import get_online_features
-        raw_data = get_online_features(customer_id)
+        raw_data = fetch_online_features(customer_id)
         if not raw_data:
             raise HTTPException(status_code=404, detail=f"Customer {customer_id} not found in the Feature Store.")
     else:
@@ -168,13 +186,16 @@ def predict_clustering_endpoint(request: ClusterPredictionRequest, background_ta
 
 
 @app.post("/predict/churn", response_model=ChurnPredictionResponse, tags=["Inference"])
-def predict_churn_endpoint(request: ChurnPredictionRequest, background_tasks: BackgroundTasks):
+def predict_churn_endpoint(
+    request: ChurnPredictionRequest,
+    background_tasks: BackgroundTasks,
+    fetch_online_features=Depends(get_feature_store),
+):
     customer_id = request.customer_id
     
     # 1. Resolve raw data: Online Feature Store lookup vs Direct inputs
     if customer_id:
-        from app.db_postgres import get_online_features
-        raw_data = get_online_features(customer_id)
+        raw_data = fetch_online_features(customer_id)
         if not raw_data:
             raise HTTPException(status_code=404, detail=f"Customer {customer_id} not found in the Feature Store.")
     else:
@@ -224,9 +245,10 @@ def predict_churn_endpoint(request: ChurnPredictionRequest, background_tasks: Ba
 
 
 @app.post("/rag/advisor", response_model=ProductAdvisorResponse)
-def product_advisor_endpoint(request: ProductAdvisorRequest):
-    from app.rag_service import get_advisor_service
-    advisor_service = get_advisor_service()
+def product_advisor_endpoint(
+    request: ProductAdvisorRequest,
+    advisor_service=Depends(get_advisor_dependency),
+):
     return advisor_service.advise(
         query_text=request.query,
         budget_max=request.budget_max,
@@ -250,9 +272,8 @@ def reload_models():
 
 
 @app.get("/monitoring/drift")
-def get_drift_report():
-    from src.monitoring import calculate_feature_drift
-    return calculate_feature_drift()
+def get_drift_report(compute_drift=Depends(get_drift_calculator)):
+    return compute_drift()
 
 
 @app.post("/events/trigger-job")

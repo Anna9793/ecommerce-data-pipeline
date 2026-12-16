@@ -85,12 +85,22 @@ def _extract_first_function_call(response):
 
 
 class ProductAdvisorService:
-    def __init__(self):
+    def __init__(
+        self,
+        embedding_model=None,
+        gemini_model=None,
+        catalog_search_fn=None,
+    ):
         self.project_id = os.getenv("GCP_PROJECT", "anna-ml-pipeline")
-        self.embedding_model = None
-        self.gemini_model = None
+        self.embedding_model = embedding_model
+        self.gemini_model = gemini_model
+        self.catalog_search_fn = catalog_search_fn or search_product_catalog_pgvector
 
-        if os.getenv("USE_BIGQUERY", "false").lower() == "true":
+        if (
+            self.embedding_model is None
+            and self.gemini_model is None
+            and os.getenv("USE_BIGQUERY", "false").lower() == "true"
+        ):
             vertexai.init(project=self.project_id, location="us-central1")
             self.embedding_model = TextEmbeddingModel.from_pretrained("text-embedding-004")
             vertexai.init(project=self.project_id, location="global")
@@ -116,7 +126,7 @@ class ProductAdvisorService:
     def search_products(self, query_text: str, budget_max: Optional[float] = None, top_k: int = 4) -> list:
         """Retrieves top products from pgvector filtered by optional budget."""
         query_vector = self.get_query_embedding(query_text)
-        return search_product_catalog_pgvector(query_vector, budget_max=budget_max, top_k=top_k) or []
+        return self.catalog_search_fn(query_vector, budget_max=budget_max, top_k=top_k) or []
 
     def advise(
         self,

@@ -1,9 +1,17 @@
+import pytest
 from fastapi.testclient import TestClient
-from unittest.mock import patch
+from unittest.mock import patch, MagicMock
 
-from app.main import app
+from app.main import app, get_feature_store, get_drift_calculator
 
 client = TestClient(app)
+
+
+@pytest.fixture(autouse=True)
+def clear_dependency_overrides():
+    app.dependency_overrides.clear()
+    yield
+    app.dependency_overrides.clear()
 
 
 def test_health_check():
@@ -35,14 +43,14 @@ def test_predict_endpoint_returns_prediction(mock_predict, mock_insert):
 
 @patch("app.main.insert_clustering_prediction")
 @patch("app.main.predict_clustering_service")
-@patch("app.db_postgres.get_online_features")
-def test_predict_by_customer_id_via_feature_store_clustering(mock_get_features, mock_predict, mock_insert):
-    mock_get_features.return_value = {
+def test_predict_by_customer_id_via_feature_store_clustering(mock_predict, mock_insert):
+    fake_fetch = MagicMock(return_value={
         "customer_id": "C_101",
         "recency": 15.0,
         "frequency": 8.0,
-        "avg_order_value": 250.0
-    }
+        "avg_order_value": 250.0,
+    })
+    app.dependency_overrides[get_feature_store] = lambda: fake_fetch
     mock_predict.return_value = (0, "Frequent Buyers")
 
     response = client.post(
@@ -54,23 +62,23 @@ def test_predict_by_customer_id_via_feature_store_clustering(mock_get_features, 
     assert data["customer_id"] == "C_101"
     assert data["cluster"] == 0
     assert data["label"] == "Frequent Buyers"
-    mock_get_features.assert_called_once_with("C_101")
+    fake_fetch.assert_called_once_with("C_101")
     assert mock_insert.called
 
 
 @patch("app.main.insert_churn_prediction")
 @patch("app.main.predict_churn_service")
-@patch("app.db_postgres.get_online_features")
-def test_predict_by_customer_id_via_feature_store(mock_get_features, mock_predict, mock_insert):
-    mock_get_features.return_value = {
+def test_predict_by_customer_id_via_feature_store(mock_predict, mock_insert):
+    fake_fetch = MagicMock(return_value={
         "customer_id": "12345",
         "recency": 12.0,
         "frequency": 5,
         "avg_order_value": 150.0,
         "spending_velocity": 1.1,
         "cancellation_rate": 0.05,
-        "preferred_shopping_hour": 14
-    }
+        "preferred_shopping_hour": 14,
+    })
+    app.dependency_overrides[get_feature_store] = lambda: fake_fetch
     mock_predict.return_value = (1, 0.85, 0.31)
 
     response = client.post(
@@ -84,7 +92,7 @@ def test_predict_by_customer_id_via_feature_store(mock_get_features, mock_predic
     assert data["is_churn"] == 1
     assert data["churn_probability"] == 0.85
     assert data["threshold_applied"] == 0.31
-    mock_get_features.assert_called_once_with("12345")
+    fake_fetch.assert_called_once_with("12345")
 
 
 def test_predict_missing_features_rejects_with_422():
@@ -96,9 +104,10 @@ def test_predict_missing_features_rejects_with_422():
     assert "Incomplete Cluster feature set" in response.json()["detail"]
 
 
-@patch("src.monitoring.calculate_feature_drift")
-def test_monitoring_drift_endpoint(mock_drift):
-    mock_drift.return_value = {"status": "success", "drift_detected": False, "features": {}}
+def test_monitoring_drift_endpoint():
+    app.dependency_overrides[get_drift_calculator] = lambda: (
+        lambda: {"status": "Healthy", "drift_detected": False, "features": {}}
+    )
     response = client.get("/monitoring/drift")
     assert response.status_code == 200
     assert "status" in response.json()
