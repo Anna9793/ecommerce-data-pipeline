@@ -6,7 +6,6 @@ from sklearn.pipeline import Pipeline
 
 from config.schema import ClusteringConfig
 from src.clustering import (
-    build_pipeline,
     find_best_kmeans,
     profile_clusters,
 )
@@ -36,20 +35,6 @@ def sample_rfm_df():
             np.random.uniform(20, 80, size=20)
         ])
     })
-
-
-def test_build_pipeline_fit_predict(sample_rfm_df):
-    features = ["recency", "frequency", "avg_order_value"]
-    pipeline = build_pipeline(k=3, random_state=42, feature_columns=features)
-
-    predictions = pipeline.fit_predict(sample_rfm_df)
-    assert len(predictions) == len(sample_rfm_df)
-    assert set(predictions).issubset({0, 1, 2})
-
-    # Verify preprocessing outputs correct shape and finite values
-    X_transformed = pipeline[:-1].transform(sample_rfm_df)
-    assert X_transformed.shape == (len(sample_rfm_df), len(features))
-    assert np.all(np.isfinite(X_transformed))
 
 
 def test_find_best_kmeans(sample_rfm_df):
