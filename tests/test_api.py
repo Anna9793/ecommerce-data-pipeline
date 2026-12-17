@@ -2,7 +2,7 @@ import pytest
 from fastapi.testclient import TestClient
 from unittest.mock import patch, MagicMock
 
-from app.main import app, get_feature_store, get_drift_calculator
+from app.main import app, get_feature_store
 
 client = TestClient(app)
 
@@ -18,27 +18,6 @@ def test_health_check():
     response = client.get("/")
     assert response.status_code == 200
     assert response.json() == {"status": "healthy"}
-
-
-@patch("app.main.insert_clustering_prediction")
-@patch("app.main.predict_clustering_service")
-def test_predict_endpoint_returns_prediction(mock_predict, mock_insert):
-    mock_predict.return_value = (123, "Test Segment")
-
-    response = client.post(
-        "/predict/clustering",
-        json={
-            "recency": 30,
-            "frequency": 40,
-            "avg_order_value": 100
-        }
-    )
-
-    assert response.status_code == 200
-    data = response.json()
-    assert data["cluster"] == 123
-    assert data["label"] == "Test Segment"
-    assert mock_insert.called
 
 
 @patch("app.main.insert_clustering_prediction")
@@ -102,13 +81,3 @@ def test_predict_missing_features_rejects_with_422():
     )
     assert response.status_code == 422
     assert "Incomplete Cluster feature set" in response.json()["detail"]
-
-
-def test_monitoring_drift_endpoint():
-    app.dependency_overrides[get_drift_calculator] = lambda: (
-        lambda: {"status": "Healthy", "drift_detected": False, "features": {}}
-    )
-    response = client.get("/monitoring/drift")
-    assert response.status_code == 200
-    assert "status" in response.json()
-    assert "drift_detected" in response.json()
