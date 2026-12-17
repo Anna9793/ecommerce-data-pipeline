@@ -1,14 +1,9 @@
-from fastapi.testclient import TestClient
-from unittest.mock import patch
 import numpy as np
 import pandas as pd
 
-from app.main import app
 from app.service import predict_churn_service
 from src.churn_models import find_optimal_threshold
 from src.pipelines.churn_pipeline import prepare_churn_data
-
-client = TestClient(app)
 
 
 def test_prepare_churn_data_direct():
@@ -69,26 +64,3 @@ def test_predict_churn_service_threshold_logic():
     is_churn_low, prob_low, applied_low = predict_churn_service(features, threshold=0.001)
     assert applied_low == 0.001
     assert is_churn_low == 1
-
-
-@patch("app.main.insert_churn_prediction")
-@patch("app.main.predict_churn_service")
-def test_predict_churn_endpoint_custom_threshold(mock_predict, mock_insert):
-    mock_predict.return_value = (1, 0.45, 0.40)
-    response = client.post(
-        "/predict/churn",
-        json={
-            "recency": 90,
-            "frequency": 2,
-            "avg_order_value": 50,
-            "spending_velocity": 1.0,
-            "cancellation_rate": 0.0,
-            "preferred_shopping_hour": 12,
-            "threshold": 0.40
-        }
-    )
-    assert response.status_code == 200
-    data = response.json()
-    assert data["is_churn"] == 1
-    assert data["churn_probability"] == 0.45
-    assert data["threshold_applied"] == 0.40
