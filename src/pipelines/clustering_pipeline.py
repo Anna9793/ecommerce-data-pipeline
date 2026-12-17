@@ -11,7 +11,7 @@ from config.paths import (
 )
 from config.schema import ClusteringConfig
 from src.gold import load_gold
-from src.clustering import run_clustering
+from src.clustering import run_clustering, validate_clustering_model
 from src.utils.tracker import VertexExperimentTracker
 
 logger = logging.getLogger(__name__)
@@ -62,11 +62,7 @@ def run_clustering_pipeline(
             tracker.log_figure(fig, fig_name)
 
         # Enforce model inference contract before persistence and registration
-        if not hasattr(model, "cluster_labels_") or not isinstance(model.cluster_labels_, dict):
-            raise ValueError(
-                "Model Contract Violation: El modelo de segmentación no contiene "
-                "el atributo obligatorio 'cluster_labels_'. Registro abortado."
-            )
+        validate_clustering_model(model)
 
         tracker.save_and_register_model(
             model=model,

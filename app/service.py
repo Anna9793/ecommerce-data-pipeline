@@ -11,6 +11,7 @@ from config.paths import (
     EXPERIMENT_CONFIG_PATH,
 )
 from config.loader import load_config
+from src.clustering import validate_clustering_model
 
 logger = logging.getLogger(__name__)
 
@@ -70,11 +71,7 @@ def _load_all_models(force_download=False):
         churn_version = _get_local_model_version(CHURN_MODEL_PKL)
 
     # Enforce strict model contract
-    if not hasattr(seg_pipeline, "cluster_labels_") or not isinstance(seg_pipeline.cluster_labels_, dict):
-        raise ValueError(
-            "Model Contract Violation: El modelo de segmentación cargado no contiene "
-            "el atributo obligatorio 'cluster_labels_'."
-        )
+    validate_clustering_model(seg_pipeline)
 
     return seg_pipeline, churn_pipeline, seg_version, churn_version
 

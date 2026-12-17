@@ -127,3 +127,11 @@ def run_clustering(
 
     logging.info("KMeans clustering model training completed successfully")
     return best_pipeline, best_k, metrics, profile, figures
+
+
+def validate_clustering_model(model: Any) -> None:
+    """Enforces that a segmentation model carries its business cluster_labels_ mapping."""
+    if not hasattr(model, "cluster_labels_") or not isinstance(model.cluster_labels_, dict):
+        raise ValueError(
+            "Model Contract Violation: Segmentation model is missing required 'cluster_labels_' dict."
+        )
