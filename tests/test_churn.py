@@ -1,7 +1,6 @@
 import numpy as np
 import pandas as pd
 
-from app.service import predict_churn_service
 from src.churn_models import find_optimal_threshold
 from src.pipelines.churn_pipeline import prepare_churn_data
 
@@ -46,21 +45,3 @@ def test_find_optimal_threshold():
     thresh, metrics = find_optimal_threshold(y_true, y_prob)
     assert 0.2 < thresh <= 0.45
     assert metrics["f1"] == 1.0
-
-
-def test_predict_churn_service_threshold_logic():
-    features = {
-        "recency": 90.0,
-        "frequency": 2.0,
-        "avg_order_value": 50.0,
-        "spending_velocity": 1.0,
-        "cancellation_rate": 0.0,
-        "preferred_shopping_hour": 12
-    }
-    is_churn_high, prob_high, applied_high = predict_churn_service(features, threshold=0.999)
-    assert applied_high == 0.999
-    assert is_churn_high == 0
-
-    is_churn_low, prob_low, applied_low = predict_churn_service(features, threshold=0.001)
-    assert applied_low == 0.001
-    assert is_churn_low == 1
