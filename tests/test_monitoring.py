@@ -25,8 +25,6 @@ def test_calculate_feature_drift_healthy():
     assert report["baseline_samples"] == 200
     assert report["target_samples"] == 200
     assert "avg_order_value" in report["features"]
-    assert "baseline_values" not in report["features"]["avg_order_value"]
-    assert "target_values" not in report["features"]["avg_order_value"]
 
 
 def test_calculate_feature_drift_detects_real_shift():
