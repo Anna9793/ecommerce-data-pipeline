@@ -31,11 +31,12 @@ def test_prepare_churn_data_direct():
 
     assert list(X.columns) == feature_cols
     assert len(X) == len(y)
-    assert "churn" in training_df.columns
     # C2 bought at Day 100 (future) -> churn = 0
     assert training_df.loc[training_df["customer_id"] == "C2", "churn"].values[0] == 0
     # C1 only bought in past -> churn = 1
     assert training_df.loc[training_df["customer_id"] == "C1", "churn"].values[0] == 1
+    # Anti-data-leakage: C2's future Day-100 purchase must NOT be counted in past features
+    assert training_df.loc[training_df["customer_id"] == "C2", "frequency"].values[0] == 1
 
 
 def test_find_optimal_threshold():
