@@ -1,8 +1,12 @@
 import pytest
 from fastapi.testclient import TestClient
-from unittest.mock import patch, MagicMock
-
-from app.main import app, get_feature_store
+from app.main import (
+    app,
+    get_feature_store,
+    get_clustering_audit_writer,
+    get_churn_audit_writer,
+)
+from app.service import CHURN_DECISION_THRESHOLD
 
 client = TestClient(app)
 
@@ -20,58 +24,69 @@ def test_health_check():
     assert response.json() == {"status": "healthy"}
 
 
-@patch("app.main.insert_clustering_prediction")
-@patch("app.main.predict_clustering_service")
-def test_predict_by_customer_id_via_feature_store_clustering(mock_predict, mock_insert):
-    fake_fetch = MagicMock(return_value={
-        "customer_id": "C_101",
-        "recency": 15.0,
-        "frequency": 8.0,
-        "avg_order_value": 250.0,
-    })
+def test_predict_by_customer_id_via_feature_store_clustering():
+    fetched_ids = []
+    logged_records = []
+
+    def fake_fetch(customer_id: str):
+        fetched_ids.append(customer_id)
+        return {
+            "customer_id": customer_id,
+            "recency": 15.0,
+            "frequency": 8.0,
+            "avg_order_value": 250.0,
+        }
+
     app.dependency_overrides[get_feature_store] = lambda: fake_fetch
-    mock_predict.return_value = (0, "Frequent Buyers")
+    app.dependency_overrides[get_clustering_audit_writer] = lambda: logged_records.append
 
     response = client.post(
         "/predict/clustering",
-        json={"customer_id": "C_101"}
+        json={"customer_id": "C_101"},
     )
     assert response.status_code == 200
     data = response.json()
     assert data["customer_id"] == "C_101"
-    assert data["cluster"] == 0
-    assert data["label"] == "Frequent Buyers"
-    fake_fetch.assert_called_once_with("C_101")
-    assert mock_insert.called
+    assert isinstance(data["cluster"], int)
+    assert isinstance(data["label"], str) and data["label"] != "Unknown"
+    assert fetched_ids == ["C_101"]
+    assert len(logged_records) == 1
+    assert logged_records[0]["customer_id"] == "C_101"
 
 
-@patch("app.main.insert_churn_prediction")
-@patch("app.main.predict_churn_service")
-def test_predict_by_customer_id_via_feature_store(mock_predict, mock_insert):
-    fake_fetch = MagicMock(return_value={
-        "customer_id": "12345",
-        "recency": 12.0,
-        "frequency": 5,
-        "avg_order_value": 150.0,
-        "spending_velocity": 1.1,
-        "cancellation_rate": 0.05,
-        "preferred_shopping_hour": 14,
-    })
+def test_predict_by_customer_id_via_feature_store_churn():
+    fetched_ids = []
+    logged_records = []
+
+    def fake_fetch(customer_id: str):
+        fetched_ids.append(customer_id)
+        return {
+            "customer_id": customer_id,
+            "recency": 12.0,
+            "frequency": 5,
+            "avg_order_value": 150.0,
+            "spending_velocity": 1.1,
+            "cancellation_rate": 0.05,
+            "preferred_shopping_hour": 14,
+        }
+
     app.dependency_overrides[get_feature_store] = lambda: fake_fetch
-    mock_predict.return_value = (1, 0.85, 0.31)
+    app.dependency_overrides[get_churn_audit_writer] = lambda: logged_records.append
 
     response = client.post(
         "/predict/churn",
-        json={"customer_id": "12345"}
+        json={"customer_id": "12345"},
     )
 
     assert response.status_code == 200
     data = response.json()
     assert data["customer_id"] == "12345"
-    assert data["is_churn"] == 1
-    assert data["churn_probability"] == 0.85
-    assert data["threshold_applied"] == 0.31
-    fake_fetch.assert_called_once_with("12345")
+    assert data["is_churn"] in (0, 1)
+    assert 0.0 <= data["churn_probability"] <= 1.0
+    assert data["threshold_applied"] == CHURN_DECISION_THRESHOLD
+    assert fetched_ids == ["12345"]
+    assert len(logged_records) == 1
+    assert logged_records[0]["customer_id"] == "12345"
 
 
 def test_predict_missing_features_rejects_with_422():

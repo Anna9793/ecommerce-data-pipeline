@@ -26,7 +26,7 @@ from app.service import (
     CHURN_FEATURE_VERSION,
 )
 import sys
-from app.db_postgres import get_pool, insert_clustering_prediction, insert_churn_prediction, close_pool
+from app.db_postgres import get_pool, close_pool
 
 # Configure application-wide logging
 logging.basicConfig(
@@ -119,6 +119,16 @@ def get_feature_store():
     return get_online_features
 
 
+def get_clustering_audit_writer():
+    from app.db_postgres import insert_clustering_prediction
+    return insert_clustering_prediction
+
+
+def get_churn_audit_writer():
+    from app.db_postgres import insert_churn_prediction
+    return insert_churn_prediction
+
+
 def get_advisor_dependency():
     from app.rag_service import get_advisor_service
     return get_advisor_service()
@@ -134,6 +144,7 @@ def predict_clustering_endpoint(
     request: ClusterPredictionRequest,
     background_tasks: BackgroundTasks,
     fetch_online_features=Depends(get_feature_store),
+    log_prediction=Depends(get_clustering_audit_writer),
 ):
     customer_id = request.customer_id
     
@@ -171,7 +182,7 @@ def predict_clustering_endpoint(
         "response_time_ms": round(duration_ms, 2)
     }
 
-    background_tasks.add_task(insert_clustering_prediction, record)
+    background_tasks.add_task(log_prediction, record)
 
     return ClusterPredictionResponse(
         customer_id=customer_id or "unknown",
@@ -185,6 +196,7 @@ def predict_churn_endpoint(
     request: ChurnPredictionRequest,
     background_tasks: BackgroundTasks,
     fetch_online_features=Depends(get_feature_store),
+    log_prediction=Depends(get_churn_audit_writer),
 ):
     customer_id = request.customer_id
     
@@ -224,7 +236,7 @@ def predict_churn_endpoint(
         "response_time_ms": round(duration_ms, 2)
     }
 
-    background_tasks.add_task(insert_churn_prediction, record)
+    background_tasks.add_task(log_prediction, record)
 
     return ChurnPredictionResponse(
         customer_id=customer_id,
