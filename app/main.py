@@ -124,11 +124,6 @@ def get_advisor_dependency():
     return get_advisor_service()
 
 
-def get_drift_calculator():
-    from src.monitoring import calculate_feature_drift
-    return calculate_feature_drift
-
-
 @app.get("/")
 def health_check():
     return {"status": "healthy"}
@@ -272,8 +267,9 @@ def reload_models():
 
 
 @app.get("/monitoring/drift")
-def get_drift_report(compute_drift=Depends(get_drift_calculator)):
-    return compute_drift()
+def get_drift_report():
+    from src.monitoring import calculate_feature_drift
+    return calculate_feature_drift()
 
 
 @app.post("/events/trigger-job")
