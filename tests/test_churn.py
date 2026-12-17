@@ -44,9 +44,8 @@ def test_find_optimal_threshold():
     y_prob = np.array([0.1, 0.2, 0.45, 0.7, 0.9])
 
     thresh, metrics = find_optimal_threshold(y_true, y_prob)
-    assert isinstance(thresh, float)
-    assert 0.1 <= thresh <= 0.9
-    assert metrics["f1"] > 0.0
+    assert 0.2 < thresh <= 0.45
+    assert metrics["f1"] == 1.0
 
 
 def test_predict_churn_service_threshold_logic():
