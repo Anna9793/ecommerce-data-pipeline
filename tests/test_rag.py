@@ -42,38 +42,47 @@ def _make_fake_embed_model():
     return embed_model
 
 
-def test_rag_advisor_endpoint_returns_advice_and_forwards_history():
-    fake_service = MagicMock()
-    fake_service.advise.return_value = {
-        "user_query": "something cheaper",
-        "budget_applied": 15.0,
-        "intro_message": "Here are more affordable vintage tea options!",
-        "recommendations": [
-            {
-                "stock_code": "85123A",
-                "description": "WHITE HANGING HEART T-LIGHT HOLDER",
-                "category": "Home Decor & Lighting",
-                "unit_price": 2.55,
-                "similarity": 0.91,
-                "why_recommended": "Great cozy gift well within your £15 budget.",
-            }
-        ],
-        "shopping_tip": "Pair with scented tea lights for an extra special gift.",
-    }
+def test_rag_advisor_endpoint_with_history_end_to_end():
+    fake_embed = _make_fake_embed_model()
+    fake_search = MagicMock(return_value=[
+        {
+            "stock_code": "22423",
+            "description": "REGENCY CAKESTAND 3 TIER",
+            "category": "Kitchen",
+            "unit_price": 12.75,
+            "document_text": "Product: REGENCY CAKESTAND 3 TIER",
+            "similarity": 0.89,
+        }
+    ])
+    first_resp = _make_tool_call_response("vintage tea sets", budget_max=15.0)
+    second_resp = MagicMock()
+    second_resp.text = (
+        '{"intro_message": "These fit your lower budget.", '
+        '"recommendations": [{"stock_code": "22423", "why_recommended": "Matches your vintage tea theme."}], '
+        '"shopping_tip": ""}'
+    )
+    fake_gemini = MagicMock()
+    fake_gemini.generate_content.side_effect = [first_resp, second_resp]
 
-    def provide_fake_advisor():
-        return fake_service
+    service = ProductAdvisorService(
+        embedding_model=fake_embed,
+        gemini_model=fake_gemini,
+        catalog_search_fn=fake_search,
+    )
 
-    app.dependency_overrides[get_advisor_dependency] = provide_fake_advisor
+    def provide_advisor():
+        return service
+
+    app.dependency_overrides[get_advisor_dependency] = provide_advisor
     history = [
         {"role": "user", "content": "vintage tea sets"},
-        {"role": "assistant", "content": "Recommended: REGENCY TEACUP (£4.95)"},
+        {"role": "assistant", "content": "Recommended: TEAPOT (£25.00)"},
     ]
 
     response = client.post("/rag/advisor", json={
         "query": "something cheaper",
         "budget_max": 15.0,
-        "top_k": 3,
+        "top_k": 2,
         "history": history,
     })
 
@@ -81,16 +90,19 @@ def test_rag_advisor_endpoint_returns_advice_and_forwards_history():
     data = response.json()
     assert data["user_query"] == "something cheaper"
     assert data["budget_applied"] == 15.0
+    assert data["shopping_tip"] is None
     assert len(data["recommendations"]) == 1
-    assert data["recommendations"][0]["stock_code"] == "85123A"
-    assert "why_recommended" in data["recommendations"][0]
-    assert "shopping_tip" in data
-    fake_service.advise.assert_called_once_with(
-        query_text="something cheaper",
-        budget_max=15.0,
-        top_k=3,
-        history=history,
-    )
+    assert data["recommendations"][0]["stock_code"] == "22423"
+    assert data["recommendations"][0]["unit_price"] == 12.75
+
+    first_contents = fake_gemini.generate_content.call_args_list[0][0][0]
+    assert [c.role for c in first_contents] == ["user", "model", "user"]
+    assert first_contents[0].parts[0].text == "vintage tea sets"
+    assert "something cheaper" in first_contents[2].parts[0].text
+
+    embed_call_inputs = fake_embed.get_embeddings.call_args[0][0]
+    assert embed_call_inputs[0].text == "vintage tea sets"
+    fake_search.assert_called_once_with([0.1] * 768, budget_max=15.0, top_k=2)
 
 
 def test_product_advisor_service_advise():
@@ -162,50 +174,6 @@ def test_product_advisor_service_chat_without_tool_call():
     assert fake_gemini.generate_content.call_count == 1
     assert not fake_search.called
 
-
-def test_product_advisor_service_uses_history_for_retrieval_and_prompt():
-    fake_embed = _make_fake_embed_model()
-    fake_search = MagicMock(return_value=[
-        {
-            "stock_code": "22423",
-            "description": "REGENCY CAKESTAND 3 TIER",
-            "category": "Kitchen",
-            "unit_price": 12.75,
-            "document_text": "Product: REGENCY CAKESTAND 3 TIER",
-            "similarity": 0.89,
-        }
-    ])
-    first_resp = _make_tool_call_response("vintage tea sets", budget_max=15.0)
-    second_resp = MagicMock()
-    second_resp.text = (
-        '{"intro_message": "These fit your lower budget.", '
-        '"recommendations": [{"stock_code": "22423", "why_recommended": "Matches your vintage tea theme."}], '
-        '"shopping_tip": ""}'
-    )
-    fake_gemini = MagicMock()
-    fake_gemini.generate_content.side_effect = [first_resp, second_resp]
-
-    service = ProductAdvisorService(
-        embedding_model=fake_embed,
-        gemini_model=fake_gemini,
-        catalog_search_fn=fake_search,
-    )
-    history = [
-        {"role": "user", "content": "vintage tea sets"},
-        {"role": "assistant", "content": "Recommended: TEAPOT (£25.00)"},
-    ]
-    advice = service.advise("something cheaper", budget_max=15.0, top_k=2, history=history)
-
-    assert advice["user_query"] == "something cheaper"
-    assert advice["shopping_tip"] is None
-    first_contents = fake_gemini.generate_content.call_args_list[0][0][0]
-    assert [c.role for c in first_contents] == ["user", "model", "user"]
-    assert first_contents[0].parts[0].text == "vintage tea sets"
-    assert "something cheaper" in first_contents[2].parts[0].text
-
-    embed_call_inputs = fake_embed.get_embeddings.call_args[0][0]
-    assert embed_call_inputs[0].text == "vintage tea sets"
-    fake_search.assert_called_once_with([0.1] * 768, budget_max=15.0, top_k=2)
 
 
 def test_product_advisor_tool_call_missing_query_fail_fast():
