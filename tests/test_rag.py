@@ -42,12 +42,12 @@ def _make_fake_embed_model():
     return embed_model
 
 
-def test_rag_advisor_endpoint():
+def test_rag_advisor_endpoint_returns_advice_and_forwards_history():
     fake_service = MagicMock()
     fake_service.advise.return_value = {
-        "user_query": "Cozy winter gift under £20",
-        "budget_applied": 20.0,
-        "intro_message": "Here are wonderful cozy winter gifts matching your budget!",
+        "user_query": "something cheaper",
+        "budget_applied": 15.0,
+        "intro_message": "Here are more affordable vintage tea options!",
         "recommendations": [
             {
                 "stock_code": "85123A",
@@ -55,39 +55,16 @@ def test_rag_advisor_endpoint():
                 "category": "Home Decor & Lighting",
                 "unit_price": 2.55,
                 "similarity": 0.91,
-                "why_recommended": "Creates a warm, cozy ambient light perfect for winter evenings."
+                "why_recommended": "Great cozy gift well within your £15 budget.",
             }
         ],
-        "shopping_tip": "Pair with scented tea lights for an extra special holiday gift."
+        "shopping_tip": "Pair with scented tea lights for an extra special gift.",
     }
-    app.dependency_overrides[get_advisor_dependency] = lambda: fake_service
 
-    response = client.post("/rag/advisor", json={
-        "query": "Cozy winter gift under £20",
-        "budget_max": 20.0,
-        "top_k": 3
-    })
+    def provide_fake_advisor():
+        return fake_service
 
-    assert response.status_code == 200
-    data = response.json()
-    assert data["user_query"] == "Cozy winter gift under £20"
-    assert data["budget_applied"] == 20.0
-    assert len(data["recommendations"]) == 1
-    assert data["recommendations"][0]["stock_code"] == "85123A"
-    assert "why_recommended" in data["recommendations"][0]
-    assert "shopping_tip" in data
-
-
-def test_rag_advisor_forwards_history():
-    fake_service = MagicMock()
-    fake_service.advise.return_value = {
-        "user_query": "something cheaper",
-        "budget_applied": 15.0,
-        "intro_message": "Here are more affordable options.",
-        "recommendations": [],
-        "shopping_tip": "Compare sizes before ordering.",
-    }
-    app.dependency_overrides[get_advisor_dependency] = lambda: fake_service
+    app.dependency_overrides[get_advisor_dependency] = provide_fake_advisor
     history = [
         {"role": "user", "content": "vintage tea sets"},
         {"role": "assistant", "content": "Recommended: REGENCY TEACUP (£4.95)"},
@@ -96,15 +73,22 @@ def test_rag_advisor_forwards_history():
     response = client.post("/rag/advisor", json={
         "query": "something cheaper",
         "budget_max": 15.0,
-        "top_k": 4,
+        "top_k": 3,
         "history": history,
     })
 
     assert response.status_code == 200
+    data = response.json()
+    assert data["user_query"] == "something cheaper"
+    assert data["budget_applied"] == 15.0
+    assert len(data["recommendations"]) == 1
+    assert data["recommendations"][0]["stock_code"] == "85123A"
+    assert "why_recommended" in data["recommendations"][0]
+    assert "shopping_tip" in data
     fake_service.advise.assert_called_once_with(
         query_text="something cheaper",
         budget_max=15.0,
-        top_k=4,
+        top_k=3,
         history=history,
     )
 
