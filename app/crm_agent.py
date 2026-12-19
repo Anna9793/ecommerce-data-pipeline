@@ -313,7 +313,7 @@ class CRMAgentService:
         if not isinstance(query, str) or not query.strip():
             raise ValueError("query must be a non-empty string.")
         capped_k = max(1, min(int(top_k), 10))
-        parsed_budget = float(budget_max) if budget_max is not None else None
+        parsed_budget = float(budget_max) if (budget_max is not None and float(budget_max) > 0) else None
 
         raw_products = self.search_catalog_fn(
             query.strip(),

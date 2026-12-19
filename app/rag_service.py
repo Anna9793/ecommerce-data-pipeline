@@ -49,7 +49,10 @@ SEARCH_CATALOG_DECLARATION = FunctionDeclaration(
             },
             "budget_max": {
                 "type": "number",
-                "description": "Optional maximum unit price in GBP (£).",
+                "description": (
+                    "Optional maximum unit price in GBP (£). Pass 0 to explicitly remove any active "
+                    "budget limit when the customer asks for pricier options or no budget cap."
+                ),
             },
             "top_k": {
                 "type": "integer",
@@ -175,7 +178,11 @@ class ProductAdvisorService:
         if not isinstance(raw_query, str) or not raw_query.strip():
             raise RuntimeError("Gemini invoked search_product_catalog without a non-empty 'query' argument.")
         search_query = raw_query.strip()
-        effective_budget = float(args["budget_max"]) if args.get("budget_max") is not None else budget_max
+        raw_budget = args.get("budget_max")
+        if raw_budget is not None:
+            effective_budget = float(raw_budget) if float(raw_budget) > 0 else None
+        else:
+            effective_budget = budget_max
         effective_top_k = max(1, min(int(args["top_k"]), 10)) if args.get("top_k") is not None else top_k
         logger.info(
             "Gemini called %s(query=%r, budget_max=%s, top_k=%d)",
