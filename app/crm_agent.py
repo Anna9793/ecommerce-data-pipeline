@@ -15,6 +15,7 @@ from vertexai.generative_models import (
 )
 
 from app.db_postgres import get_online_features
+from app.rag_service import SEARCH_CATALOG_DECLARATION
 from app.repository import get_churn_population_predictions
 from app.schemas import ChurnFeatures, ClusterFeatures
 from app.service import (
@@ -123,31 +124,7 @@ CRM_TOOL_DECLARATIONS = [
             "required": ["customer_id"],
         },
     ),
-    FunctionDeclaration(
-        name="search_product_catalog",
-        description=(
-            "Search the GiftShop UK product catalog using semantic pgvector search "
-            "with an optional maximum unit price in GBP (£)."
-        ),
-        parameters={
-            "type": "object",
-            "properties": {
-                "query": {
-                    "type": "string",
-                    "description": "Natural language description of products or gifts to search for.",
-                },
-                "budget_max": {
-                    "type": "number",
-                    "description": "Optional maximum unit price in GBP (£).",
-                },
-                "top_k": {
-                    "type": "integer",
-                    "description": "Number of matching products to return (1-10, default 3).",
-                },
-            },
-            "required": ["query"],
-        },
-    ),
+    SEARCH_CATALOG_DECLARATION,
 ]
 CRM_TOOLS = Tool(function_declarations=CRM_TOOL_DECLARATIONS)
 

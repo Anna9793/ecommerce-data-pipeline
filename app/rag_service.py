@@ -51,6 +51,10 @@ SEARCH_CATALOG_DECLARATION = FunctionDeclaration(
                 "type": "number",
                 "description": "Optional maximum unit price in GBP (£).",
             },
+            "top_k": {
+                "type": "integer",
+                "description": "Optional number of matching products to return (1-10).",
+            },
         },
         "required": ["query"],
     },
@@ -172,9 +176,16 @@ class ProductAdvisorService:
             raise RuntimeError("Gemini invoked search_product_catalog without a non-empty 'query' argument.")
         search_query = raw_query.strip()
         effective_budget = float(args["budget_max"]) if args.get("budget_max") is not None else budget_max
-        logger.info("Gemini called %s(query=%r, budget_max=%s)", call.name, search_query, effective_budget)
+        effective_top_k = max(1, min(int(args["top_k"]), 10)) if args.get("top_k") is not None else top_k
+        logger.info(
+            "Gemini called %s(query=%r, budget_max=%s, top_k=%d)",
+            call.name,
+            search_query,
+            effective_budget,
+            effective_top_k,
+        )
 
-        retrieved_products = self.search_products(search_query, budget_max=effective_budget, top_k=top_k)
+        retrieved_products = self.search_products(search_query, budget_max=effective_budget, top_k=effective_top_k)
         logger.info(
             "RAG retrieval returned %d candidates (budget_max=%s)",
             len(retrieved_products),
