@@ -85,3 +85,28 @@ class ProductAdvisorResponse(BaseModel):
     recommendations: list[RecommendedProduct] = Field(description="List of top matching products with justifications")
     shopping_tip: str | None = Field(default=None, description="Optional helpful styling, gifting, or shopping tip")
 
+
+class ToolCallTrace(BaseModel):
+    step: int = Field(description="1-based agent loop iteration")
+    tool_name: str = Field(description="Name of the tool invoked by Gemini")
+    args: dict = Field(default_factory=dict, description="Arguments passed by Gemini to the tool")
+    result: dict = Field(description="Structured JSON result returned by the tool")
+
+
+class CRMAgentRequest(BaseModel):
+    message: str = Field(min_length=1, description="CRM analyst prompt or question")
+    history: list[ChatMessage] = Field(
+        default_factory=list,
+        max_length=20,
+        description="Recent conversation turns for multi-turn context",
+    )
+
+
+class CRMAgentResponse(BaseModel):
+    user_message: str = Field(description="Original analyst message")
+    reply: str = Field(description="Final analysis, recommendation, or retention draft from the CRM Copilot")
+    tool_trace: list[ToolCallTrace] = Field(
+        default_factory=list,
+        description="Chronological trace of tools executed by the agent during this turn",
+    )
+

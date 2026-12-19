@@ -16,6 +16,8 @@ from app.schemas import (
     ChurnPredictionResponse,
     ProductAdvisorRequest,
     ProductAdvisorResponse,
+    CRMAgentRequest,
+    CRMAgentResponse,
 )
 from app.service import (
     predict_clustering_service,
@@ -132,6 +134,11 @@ def get_churn_audit_writer():
 def get_advisor_dependency():
     from app.rag_service import get_advisor_service
     return get_advisor_service()
+
+
+def get_crm_agent_dependency():
+    from app.crm_agent import get_crm_agent_service
+    return get_crm_agent_service()
 
 
 @app.get("/")
@@ -260,6 +267,17 @@ def product_advisor_endpoint(
         query_text=request.query,
         budget_max=request.budget_max,
         top_k=request.top_k or 4,
+        history=[m.model_dump() for m in request.history],
+    )
+
+
+@app.post("/agent/crm", response_model=CRMAgentResponse, tags=["CRM Agent"])
+def crm_agent_endpoint(
+    request: CRMAgentRequest,
+    crm_agent=Depends(get_crm_agent_dependency),
+):
+    return crm_agent.run(
+        message=request.message,
         history=[m.model_dump() for m in request.history],
     )
 

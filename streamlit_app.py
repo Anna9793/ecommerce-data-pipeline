@@ -98,6 +98,29 @@ def _serialize_chat_history(history: list[dict], max_messages: int = 20) -> list
     return serialized
 
 
+def _render_crm_response(data: dict) -> None:
+    st.markdown(data["reply"])
+    trace = data.get("tool_trace", [])
+    if trace:
+        with st.expander(f"🔧 Tool calls ({len(trace)})", expanded=False):
+            for entry in trace:
+                args_str = ", ".join(f"{k}={v!r}" for k, v in entry.get("args", {}).items())
+                st.markdown(f"**Step {entry['step']}** · `{entry['tool_name']}({args_str})`")
+                st.json(entry["result"])
+
+
+def _serialize_crm_history(history: list[dict], max_messages: int = 20) -> list[dict]:
+    serialized = []
+    for msg in history[-max_messages:]:
+        if msg["role"] == "user":
+            serialized.append({"role": "user", "content": str(msg["content"])})
+        else:
+            reply = str(msg["content"].get("reply", "")).strip()
+            if reply:
+                serialized.append({"role": "assistant", "content": reply})
+    return serialized
+
+
 # Initialize Session States
 if "last_clustering_prediction" not in st.session_state:
     st.session_state["last_clustering_prediction"] = None
@@ -108,6 +131,9 @@ if "last_churn_prediction" not in st.session_state:
 if "advisor_chat_history" not in st.session_state:
     st.session_state["advisor_chat_history"] = []
 
+if "crm_chat_history" not in st.session_state:
+    st.session_state["crm_chat_history"] = []
+
 # Title
 st.set_page_config(page_title="E-commerce ML Dashboard", layout="wide")
 
@@ -115,11 +141,12 @@ st.title("🛍️ E-commerce Analytics & ML Dashboard")
 st.caption("Real-time Customer Segmentation & Churn Risk Analytics")
 
 # Define Tabs
-tab1, tab2, tab3, tab4 = st.tabs([
+tab1, tab2, tab3, tab4, tab5 = st.tabs([
     "📊 Customer Segmentation", 
     "🔮 Churn Prediction", 
     "🛍️ Product Advisor (RAG & pgvector)",
-    "📈 Model Monitoring"
+    "📈 Model Monitoring",
+    "🤖 Retention & CRM Copilot"
 ])
 
 # TAB 1: CUSTOMER SEGMENTATION
@@ -424,3 +451,82 @@ with tab3:
                             st.session_state["advisor_chat_history"].append({"role": "user", "content": active_prompt})
                             st.session_state["advisor_chat_history"].append({"role": "assistant", "content": data})
                             _render_advisor_response(data)
+
+
+# TAB 5: RETENTION & CRM COPILOT (MULTI-TOOL AGENT)
+with tab5:
+    st.subheader("🤖 Retention & CRM Copilot (Multi-Tool Agent)")
+    st.write(
+        "Internal analyst copilot powered by **Gemini Function Calling**. "
+        "It autonomously queries your Feature Store, Clustering model, Churn model, high-risk rankings, "
+        "and `pgvector` catalog — strictly read-only and zero PII."
+    )
+
+    col_crm_controls, col_crm_chat = st.columns([1, 2.5])
+
+    with col_crm_controls:
+        with st.container(border=True):
+            st.markdown("#### 🧰 Connected Tools (Read-Only)")
+            st.markdown(
+                "- `get_high_risk_customers`\n"
+                "- `get_customer_profile`\n"
+                "- `predict_customer_segment`\n"
+                "- `predict_customer_churn`\n"
+                "- `search_product_catalog`"
+            )
+            st.caption("Privacy: pseudonymized `customer_id` only — no names or emails sent to the LLM.")
+
+        with st.container(border=True):
+            st.markdown("#### 💡 Quick CRM Prompts")
+            crm_quick_prompt = None
+            if st.button("🔥 Top 5 High-Risk Customers", width="stretch"):
+                crm_quick_prompt = (
+                    "Show me the top 5 highest churn-risk customers and summarize their "
+                    "key behavioral risk drivers."
+                )
+            if st.button("🎯 Full 360° Analysis (17850)", width="stretch"):
+                crm_quick_prompt = (
+                    "Analyze customer 17850: fetch their profile, predict their RFM segment "
+                    "and churn risk, and summarize what stands out."
+                )
+            if st.button("✉️ Retention Email + Gift (< £15)", width="stretch"):
+                crm_quick_prompt = (
+                    "Analyze customer 17850, recommend 2 real GiftShop UK products under £15 "
+                    "that fit their profile, and draft a concise retention email using {{first_name}}."
+                )
+            if len(st.session_state["crm_chat_history"]) > 0:
+                if st.button("🗑️ Clear Copilot Chat", width="stretch"):
+                    st.session_state["crm_chat_history"] = []
+                    st.rerun()
+
+    with col_crm_chat:
+        crm_chat_container = st.container(height=440)
+
+        with crm_chat_container:
+            for msg in st.session_state["crm_chat_history"]:
+                with st.chat_message(msg["role"]):
+                    if msg["role"] == "user":
+                        st.write(msg["content"])
+                    else:
+                        _render_crm_response(msg["content"])
+
+        crm_user_input = st.chat_input("Ask the Retention & CRM Copilot...", key="crm_chat_input")
+        active_crm_prompt = crm_quick_prompt or crm_user_input
+
+        if active_crm_prompt:
+            crm_history_payload = _serialize_crm_history(st.session_state["crm_chat_history"])
+            with crm_chat_container:
+                with st.chat_message("user"):
+                    st.write(active_crm_prompt)
+
+                with st.chat_message("assistant"):
+                    with st.spinner("Running CRM Copilot & executing ML tools..."):
+                        payload = {
+                            "message": active_crm_prompt,
+                            "history": crm_history_payload,
+                        }
+                        data = _api_request("POST", "/agent/crm", payload=payload, timeout=90)
+                        if data:
+                            st.session_state["crm_chat_history"].append({"role": "user", "content": active_crm_prompt})
+                            st.session_state["crm_chat_history"].append({"role": "assistant", "content": data})
+                            _render_crm_response(data)
