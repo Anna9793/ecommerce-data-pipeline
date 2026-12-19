@@ -240,14 +240,22 @@ class CRMAgentService:
 
         df = self.get_churn_population_fn()
         if df is None or df.empty:
-            return {"count": 0, "min_probability": min_prob, "customers": []}
+            return {
+                "count": 0,
+                "total_matching": 0,
+                "limit_applied": capped_limit,
+                "truncated": False,
+                "min_probability": min_prob,
+                "customers": [],
+            }
 
-        filtered = (
+        matching = (
             df[df["churn_probability"] >= min_prob]
             .sort_values("churn_probability", ascending=False)
             .drop_duplicates(subset=["customer_id"], keep="first")
-            .head(capped_limit)
         )
+        total_matching = len(matching)
+        top_rows = matching.head(capped_limit)
 
         customers = [
             {
@@ -259,9 +267,16 @@ class CRMAgentService:
                 "spending_velocity": _safe_float(row.get("spending_velocity"), 4),
                 "cancellation_rate": _safe_float(row.get("cancellation_rate"), 4),
             }
-            for _, row in filtered.iterrows()
+            for _, row in top_rows.iterrows()
         ]
-        return {"count": len(customers), "min_probability": min_prob, "customers": customers}
+        return {
+            "count": len(customers),
+            "total_matching": total_matching,
+            "limit_applied": capped_limit,
+            "truncated": total_matching > capped_limit,
+            "min_probability": min_prob,
+            "customers": customers,
+        }
 
     def _tool_get_customer_profile(self, customer_id: str) -> dict:
         cid, raw = self._fetch_customer_raw(customer_id)
