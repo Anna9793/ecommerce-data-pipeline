@@ -17,7 +17,11 @@ from vertexai.generative_models import (
 from app.db_postgres import get_online_features
 from app.repository import get_churn_population_predictions
 from app.schemas import ChurnFeatures, ClusterFeatures
-from app.service import predict_churn_service, predict_clustering_service
+from app.service import (
+    CHURN_DECISION_THRESHOLD,
+    predict_churn_service,
+    predict_clustering_service,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -55,7 +59,10 @@ CRM_TOOL_DECLARATIONS = [
                 },
                 "min_probability": {
                     "type": "number",
-                    "description": "Minimum churn probability filter between 0.0 and 1.0 (default 0.5).",
+                    "description": (
+                        "Optional minimum churn probability filter between 0.0 and 1.0 "
+                        f"(defaults to the configured churn decision threshold: {CHURN_DECISION_THRESHOLD:.2f})."
+                    ),
                 },
             },
         },
@@ -227,9 +234,9 @@ class CRMAgentService:
             raise ValueError("customer_id must be a non-empty string.")
         return cid, self.fetch_features_fn(cid)
 
-    def _tool_get_high_risk_customers(self, limit=5, min_probability=0.5) -> dict:
+    def _tool_get_high_risk_customers(self, limit=5, min_probability=None) -> dict:
         capped_limit = max(1, min(int(limit), 20))
-        min_prob = float(min_probability)
+        min_prob = float(min_probability) if min_probability is not None else CHURN_DECISION_THRESHOLD
 
         df = self.get_churn_population_fn()
         if df is None or df.empty:
