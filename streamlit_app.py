@@ -478,22 +478,32 @@ with tab5:
 
         with st.container(border=True):
             st.markdown("#### 💡 Quick CRM Prompts")
+            crm_target_id = st.text_input(
+                "Target Customer ID", value="17850", key="crm_target_customer_id"
+            ).strip()
+            label_id = crm_target_id or "Customer"
             crm_quick_prompt = None
             if st.button("🔥 Top 5 High-Risk Customers", width="stretch"):
                 crm_quick_prompt = (
                     "Show me the top 5 highest churn-risk customers and summarize their "
                     "key behavioral risk drivers."
                 )
-            if st.button("🎯 Full 360° Analysis (17850)", width="stretch"):
-                crm_quick_prompt = (
-                    "Analyze customer 17850: fetch their profile, predict their RFM segment "
-                    "and churn risk, and summarize what stands out."
-                )
-            if st.button("✉️ Retention Email + Gift (< £15)", width="stretch"):
-                crm_quick_prompt = (
-                    "Analyze customer 17850, recommend 2 real GiftShop UK products under £15 "
-                    "that fit their profile, and draft a concise retention email using {{first_name}}."
-                )
+            if st.button(f"🎯 Full 360° Analysis ({label_id})", width="stretch"):
+                if not crm_target_id:
+                    st.warning("Please enter a valid Customer ID.")
+                else:
+                    crm_quick_prompt = (
+                        f"Analyze customer {crm_target_id}: fetch their profile, predict their RFM segment "
+                        "and churn risk, and summarize what stands out."
+                    )
+            if st.button(f"✉️ Retention Email + Gift ({label_id}, < £15)", width="stretch"):
+                if not crm_target_id:
+                    st.warning("Please enter a valid Customer ID.")
+                else:
+                    crm_quick_prompt = (
+                        f"Analyze customer {crm_target_id}, recommend 2 real GiftShop UK products under £15 "
+                        "that fit their profile, and draft a concise retention email using {{first_name}}."
+                    )
             if len(st.session_state["crm_chat_history"]) > 0:
                 if st.button("🗑️ Clear Copilot Chat", width="stretch"):
                     st.session_state["crm_chat_history"] = []
