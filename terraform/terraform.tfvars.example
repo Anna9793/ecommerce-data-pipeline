@@ -1,0 +1,10 @@
+# Copy this file to terraform.tfvars and fill in your real values.
+# terraform.tfvars is gitignored to prevent leaking secrets.
+
+project_id             = "anna-ml-pipeline"
+region                 = "us-central1"
+gcs_bucket_name        = "anna-ml-pipeline-bucket"
+bq_dataset_id          = "retail_data"
+artifact_registry_repo = "ecommerce-ml-pipeline"
+image_tag              = "latest"
+database_url           = "postgresql://USER:PASSWORD@HOST/DBNAME?sslmode=require"
